@@ -66,8 +66,10 @@ function getDbConfig(databaseOverride) {
     return {
       connectionString: url.toString(),
       ssl: { rejectUnauthorized: false },
-      max: 3,
-      idleTimeoutMillis: 10000,
+      max: 1,
+      idleTimeoutMillis: 1000,
+      connectionTimeoutMillis: 8000,
+      allowExitOnIdle: true,
     };
   }
   return {
