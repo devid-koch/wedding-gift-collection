@@ -99,16 +99,19 @@ async function initDb() {
   let defaultWeddingId = 1;
   if (weddingCount === 0) {
     defaultWeddingId = await getNextId('weddings');
+    const hasLocalLoader = fs.existsSync(
+      path.join(__dirname, 'uploads', '1796630786017-b57b98a840db.jpg')
+    );
     await db.collection('weddings').insertOne({
       id: defaultWeddingId,
       title: "Pradunya's Wedding Gift Collection",
-      payee_name: 'Nilam Jyoti Sharma',
-      upi_id: '',
-      default_amount: 0,
-      total_budget: 0,
+      payee_name: 'Devid Koch',
+      upi_id: '8486305263.etb@icici',
+      default_amount: 160,
+      total_budget: 15000,
       last_collection_date: '',
       custom_qr_path: '',
-      loader_image_path: '',
+      loader_image_path: hasLocalLoader ? '/uploads/1796630786017-b57b98a840db.jpg' : '',
       is_closed: false,
       gift_photo_path: '',
       gift_receipt_path: '',
@@ -139,7 +142,7 @@ async function initDb() {
         giver_name: name,
         giver_name_lower: name.trim().toLowerCase(),
         gift_date: '',
-        amount: 0,
+        amount: 160,
         payment_method: null,
         payment_status: 'Pending',
         is_false_receipt: false,
