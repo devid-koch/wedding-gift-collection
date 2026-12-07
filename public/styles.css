@@ -131,6 +131,16 @@ body {
   letter-spacing: 0.01em;
 }
 
+.loader-note {
+  margin-top: 8px;
+  color: var(--muted-light);
+  font-size: 0.78rem;
+  max-width: 260px;
+  margin-left: auto;
+  margin-right: auto;
+  line-height: 1.35;
+}
+
 @keyframes ringFloat {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-5px); }
@@ -1211,6 +1221,16 @@ table {
   font-size: 0.95rem;
   font-weight: 700;
   letter-spacing: 0.01em;
+}
+
+.loader-note {
+  margin-top: 8px;
+  color: var(--muted-light);
+  font-size: 0.78rem;
+  max-width: 260px;
+  margin-left: auto;
+  margin-right: auto;
+  line-height: 1.35;
 }
 
 @keyframes ringFloat {
