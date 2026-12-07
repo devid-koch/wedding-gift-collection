@@ -42,9 +42,6 @@ const el = {
   falseReceiptsCard: document.getElementById('falseReceiptsCard'),
   falseCountText: document.getElementById('falseCountText'),
   falseReceiptsList: document.getElementById('falseReceiptsList'),
-  adminReviewCard: document.getElementById('adminReviewCard'),
-  reviewQueueCountText: document.getElementById('reviewQueueCountText'),
-  adminReviewList: document.getElementById('adminReviewList'),
   adminSettingsBtn: document.getElementById('adminSettingsBtn'),
   closeCollectionBtn: document.getElementById('closeCollectionBtn'),
   collectionClosingCard: document.getElementById('collectionClosingCard'),
@@ -330,7 +327,6 @@ async function fetchContributors() {
     renderSummary(data.summary);
     renderFilterCounts();
     renderFalseReceiptsCard();
-    renderAdminReviewQueue();
     renderTable();
   } catch (err) {
     showToast(err.message, 'error');
@@ -415,48 +411,6 @@ function renderFalseReceiptsCard() {
     })
     .join('');
   el.falseReceiptsCard.classList.remove('hidden');
-}
-
-function renderAdminReviewQueue() {
-  if (!isAdmin) {
-    el.adminReviewCard.classList.add('hidden');
-    return;
-  }
-  const inReview = allContributors.filter((r) => r.payment_status === 'In Review');
-  if (inReview.length === 0) {
-    el.adminReviewCard.classList.add('hidden');
-    return;
-  }
-
-  el.reviewQueueCountText.textContent = `${inReview.length} pending approval`;
-  el.adminReviewList.innerHTML = inReview
-    .map((r) => {
-      const thumb = r.receipt_path
-        ? r.receipt_path.toLowerCase().endsWith('.pdf')
-          ? `<button class="btn btn-secondary btn-sm" onclick="previewReceipt(${r.id})">PDF</button>`
-          : `<img class="receipt-thumb" src="${escapeHtml(r.receipt_path)}" alt="Receipt" onclick="previewReceipt(${r.id})" />`
-        : '';
-      const methodLabel = r.payment_method || 'UPI';
-      return `
-        <div class="review-item">
-          <div class="review-item-info">
-            ${thumb}
-            <div>
-              <strong>${escapeHtml(r.giver_name)}</strong>
-              <span>${escapeHtml(methodLabel)} &bull; ${formatINR(r.amount)} ${
-                r.gift_date ? `&bull; ${escapeHtml(r.gift_date)}` : ''
-              }</span>
-            </div>
-          </div>
-          <div class="review-item-actions">
-            <button class="btn btn-primary btn-sm" onclick="approveReview(${r.id})">✓ Approve</button>
-            <button class="btn btn-danger btn-sm" onclick="flagFalseReceipt(${r.id}, true)" title="Mark as False Screenshot">✕ False</button>
-          </div>
-        </div>
-      `;
-    })
-    .join('');
-  el.adminReviewCard.classList.remove('hidden');
 }
 
 window.approveReview = async function (id) {
@@ -863,7 +817,6 @@ el.adminLoginForm.addEventListener('submit', async (e) => {
     adminUsername = data.username;
     updateAdminUI();
     closeAdminModal();
-    renderAdminReviewQueue();
     renderFalseReceiptsCard();
     renderTable();
     showToast(`Logged in as Admin (${adminUsername})`, 'success');
@@ -881,7 +834,6 @@ el.adminLogoutBtn.addEventListener('click', async () => {
     isAdmin = false;
     adminUsername = null;
     updateAdminUI();
-    renderAdminReviewQueue();
     renderFalseReceiptsCard();
     renderTable();
     showToast('Logged out of Admin mode.', 'success');
