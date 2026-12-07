@@ -26,10 +26,6 @@
     <!-- Sheet Title -->
     <header class="sheet-header">
       <div>
-        <div class="wedding-switcher-row">
-          <select id="weddingSelect" class="wedding-select" aria-label="Select Wedding"></select>
-          <button id="newWeddingBtn" class="btn btn-secondary btn-sm hidden">+ New Wedding</button>
-        </div>
         <h1 id="weddingTitleHeading">Pradunya's Wedding Gift Collection</h1>
         <p class="subtitle">
           Collection managed by <span id="payeeSubtitleName">Nilam Jyoti Sharma</span>. Track gifts and payment receipts; pending or unpaid contributors are highlighted in red.
@@ -299,35 +295,6 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" id="cancelSettingsModal">Cancel</button>
           <button type="submit" class="btn btn-primary">Save Settings</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- New Wedding Modal -->
-  <div id="newWeddingModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="newWeddingTitle">
-    <div class="modal-backdrop"></div>
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3 id="newWeddingTitle">Create New Wedding</h3>
-        <button class="modal-close" id="closeNewWeddingModal" aria-label="Close">&times;</button>
-      </div>
-      <form id="newWeddingForm">
-        <div class="form-group">
-          <label for="newWeddingName">Wedding / Collection Title *</label>
-          <input type="text" id="newWeddingName" required placeholder="e.g. Rahul's Wedding Gift Collection" />
-        </div>
-        <div class="form-group">
-          <label for="newWeddingPayee">Payee / Collector Name</label>
-          <input type="text" id="newWeddingPayee" value="Nilam Jyoti Sharma" />
-        </div>
-        <label class="checkbox-row">
-          <input type="checkbox" id="copyGiversCheck" checked />
-          <span>Copy contributor names from the current wedding</span>
-        </label>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" id="cancelNewWeddingModal">Cancel</button>
-          <button type="submit" class="btn btn-primary">Create Wedding</button>
         </div>
       </form>
     </div>

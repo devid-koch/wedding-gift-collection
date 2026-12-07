@@ -1,6 +1,5 @@
 let allContributors = [];
-let allWeddings = [];
-let currentWeddingId = Number(localStorage.getItem('selectedWeddingId')) || null;
+let currentWeddingId = 1;
 let currentSettings = null;
 let currentFilter = 'all';
 let searchQuery = '';
@@ -13,12 +12,6 @@ const el = {
   loaderText: document.getElementById('loaderText'),
   loaderCustomImg: document.getElementById('loaderCustomImg'),
   loaderRingsSvg: document.getElementById('loaderRingsSvg'),
-  weddingSelect: document.getElementById('weddingSelect'),
-  newWeddingBtn: document.getElementById('newWeddingBtn'),
-  newWeddingModal: document.getElementById('newWeddingModal'),
-  closeNewWeddingModal: document.getElementById('closeNewWeddingModal'),
-  cancelNewWeddingModal: document.getElementById('cancelNewWeddingModal'),
-  newWeddingForm: document.getElementById('newWeddingForm'),
   weddingTitleHeading: document.getElementById('weddingTitleHeading'),
   payeeSubtitleName: document.getElementById('payeeSubtitleName'),
   lastDateBadge: document.getElementById('lastDateBadge'),
@@ -133,24 +126,10 @@ async function fetchWeddings() {
     const res = await fetch('/api/weddings');
     const data = await res.json();
     if (!res.ok) return;
-    allWeddings = data.weddings || [];
-    if (
-      allWeddings.length > 0 &&
-      (!currentWeddingId || !allWeddings.some((w) => w.id === currentWeddingId))
-    ) {
-      currentWeddingId = allWeddings[0].id;
+    const weddings = data.weddings || [];
+    if (weddings.length > 0) {
+      currentWeddingId = weddings[0].id;
     }
-    if (currentWeddingId) {
-      localStorage.setItem('selectedWeddingId', String(currentWeddingId));
-    }
-    el.weddingSelect.innerHTML = allWeddings
-      .map(
-        (w) =>
-          `<option value="${w.id}" ${w.id === currentWeddingId ? 'selected' : ''}>${escapeHtml(
-            w.wedding_title
-          )}</option>`
-      )
-      .join('');
   } catch {
     // ignore
   }
@@ -319,14 +298,12 @@ function updateAdminUI() {
     el.adminBadge.classList.remove('hidden');
     el.adminSettingsBtn.classList.remove('hidden');
     el.closeCollectionBtn.classList.remove('hidden');
-    el.newWeddingBtn.classList.remove('hidden');
     el.addGiverBtn.classList.remove('hidden');
     el.adminLogoutBtn.classList.remove('hidden');
   } else {
     el.adminBadge.classList.add('hidden');
     el.adminSettingsBtn.classList.add('hidden');
     el.closeCollectionBtn.classList.add('hidden');
-    el.newWeddingBtn.classList.add('hidden');
     el.addGiverBtn.classList.add('hidden');
     el.adminLogoutBtn.classList.add('hidden');
   }
@@ -1075,64 +1052,6 @@ document.getElementById('dashboardCopyUpiBtn').addEventListener('click', async (
     showToast(`Copied ${upi}!`, 'success');
   } catch {
     showToast(`UPI ID: ${upi}`, 'success');
-  }
-});
-
-// Wedding Switcher & New Wedding Modal
-el.weddingSelect.addEventListener('change', async (e) => {
-  currentWeddingId = Number(e.target.value);
-  localStorage.setItem('selectedWeddingId', String(currentWeddingId));
-  showLoader('Switching Wedding...');
-  try {
-    await fetchSettings();
-    await fetchContributors();
-  } finally {
-    hideLoader();
-  }
-});
-
-function closeNewWeddingModal() {
-  el.newWeddingModal.classList.add('hidden');
-  el.newWeddingForm.reset();
-}
-
-el.newWeddingBtn.addEventListener('click', () => {
-  el.newWeddingModal.classList.remove('hidden');
-  document.getElementById('newWeddingName').focus();
-});
-el.closeNewWeddingModal.addEventListener('click', closeNewWeddingModal);
-el.cancelNewWeddingModal.addEventListener('click', closeNewWeddingModal);
-el.newWeddingModal.querySelector('.modal-backdrop').addEventListener('click', closeNewWeddingModal);
-
-el.newWeddingForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const payload = {
-    title: document.getElementById('newWeddingName').value.trim(),
-    payee_name: document.getElementById('newWeddingPayee').value.trim(),
-    copy_from_wedding_id: document.getElementById('copyGiversCheck').checked
-      ? currentWeddingId
-      : null,
-  };
-  showLoader('Creating Wedding...');
-  try {
-    const res = await fetch('/api/weddings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Failed to create wedding');
-    currentWeddingId = data.wedding.id;
-    localStorage.setItem('selectedWeddingId', String(currentWeddingId));
-    closeNewWeddingModal();
-    await fetchWeddings();
-    await fetchSettings();
-    await fetchContributors();
-    showToast(`Created "${data.wedding.wedding_title}"!`, 'success');
-  } catch (err) {
-    showToast(err.message, 'error');
-  } finally {
-    hideLoader();
   }
 });
 
