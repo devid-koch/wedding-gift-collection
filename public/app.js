@@ -653,9 +653,14 @@ async function preprocessImageForOcr(file) {
     image.src = url;
   });
 
-  const maxW = 1100;
+  const minW = 900;
+  const maxW = 1200;
   let { width, height } = img;
-  if (width > maxW) {
+  if (width < minW) {
+    const scale = Math.min(2.5, minW / width);
+    width = Math.round(width * scale);
+    height = Math.round(height * scale);
+  } else if (width > maxW) {
     height = Math.round((height * maxW) / width);
     width = maxW;
   }
@@ -689,7 +694,7 @@ async function preprocessImageForOcr(file) {
   return canvas;
 }
 
-async function verifyReceiptContainsAmount(file, expectedAmount) {
+async function verifyReceiptIsPaymentScreenshot(file) {
   if (!file || !file.type.startsWith('image/')) {
     return true;
   }
@@ -697,25 +702,19 @@ async function verifyReceiptContainsAmount(file, expectedAmount) {
     throw new Error('Receipt scanner is still loading. Please wait a moment and try again.');
   }
 
-  const target = String(Math.round(Number(expectedAmount || 320)));
-  const amountRegex = new RegExp(`(?:^|\\D)${target}(?:\\.00)?(?:\\D|$)`);
   const paymentKeywords = [
     'paid', 'payment', 'upi', 'transaction', 'completed', 'success',
-    'debited', 'utr', 'ref', 'gpay', 'google', 'pay', 'phonepe',
-    'paytm', 'bhim', 'bank', 'rs', 'inr', 'sent', 'to', 'transfer', '₹',
+    'successful', 'debited', 'utr', 'ref', 'gpay', 'google', 'pay',
+    'phonepe', 'paytm', 'bhim', 'bank', 'rs', 'inr', 'sent', 'transfer',
+    'amount', 'received', 'credited', 'order', '₹',
   ];
 
   const checkText = (text) => {
-    const cleaned = String(text || '')
-      .replace(/,/g, '')
-      .replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, '0');
-    const lower = cleaned.toLowerCase();
-    const hasAmount = amountRegex.test(cleaned);
-    const hasPaymentWord = paymentKeywords.some((kw) => lower.includes(kw));
-    return hasAmount && hasPaymentWord;
+    const lower = String(text || '').toLowerCase();
+    return paymentKeywords.some((kw) => lower.includes(kw));
   };
 
-  // Pass 1: Preprocessed high-contrast (handles dark-mode GPay/PhonePe)
+  // Pass 1: Preprocessed upscaled high-contrast (handles small & dark-mode receipts)
   const processedCanvas = await preprocessImageForOcr(file);
   const res1 = await Tesseract.recognize(processedCanvas, 'eng');
   if (checkText(res1?.data?.text)) {
@@ -735,17 +734,9 @@ el.hiddenReceiptInput.addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file || !pendingUploadId) return;
 
-  const row = allContributors.find((c) => c.id === pendingUploadId);
-  const expectedAmount =
-    Number(row?.amount || 0) > 0
-      ? Number(row.amount)
-      : Number(currentSettings?.default_amount || 0) > 0
-      ? Number(currentSettings.default_amount)
-      : 320;
-
   showLoader('Verifying Payment Receipt...');
   try {
-    await verifyReceiptContainsAmount(file, expectedAmount);
+    await verifyReceiptIsPaymentScreenshot(file);
 
     el.loaderText.textContent = 'Uploading Payment Receipt...';
     const formData = new FormData();
