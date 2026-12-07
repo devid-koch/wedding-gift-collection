@@ -1323,14 +1323,14 @@ app.post('/api/contributors/:id/receipt', upload.single('receipt'), async (req, 
       const aiCheck = await verifyReceiptWithAI(req.file);
       if (!aiCheck.verified) {
         return res.status(400).json({
-          error: 'Invalid photo! Please upload a valid payment receipt screenshot.',
+          error: 'Invalid photo! Please upload a payment screenshot instead of a different photo.',
         });
       }
     } else if (effectiveMode === 'ocr') {
       const ocrCheck = await verifyReceiptWithNodeOCR(req.file);
       if (!ocrCheck.verified) {
         return res.status(400).json({
-          error: 'Invalid photo! Please upload a valid payment receipt screenshot.',
+          error: 'Invalid photo! Please upload a payment screenshot instead of a different photo.',
         });
       }
     }
