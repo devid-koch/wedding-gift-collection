@@ -6,7 +6,6 @@ const express = require('express');
 const multer = require('multer');
 const QRCode = require('qrcode');
 const { Binary } = require('mongodb');
-const { createWorker } = require('tesseract.js');
 require('dotenv').config();
 
 const { getDb, getNextId, initDb } = require('./db');
@@ -29,7 +28,7 @@ const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || '';
 const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || '';
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 const RECEIPT_VERIFY_MODE = (
-  process.env.RECEIPT_VERIFY_MODE || (GEMINI_API_KEY ? 'gemini' : 'ocr')
+  process.env.RECEIPT_VERIFY_MODE || (GEMINI_API_KEY ? 'gemini' : 'off')
 ).toLowerCase();
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const ALLOWED_MIME_TYPES = new Set([
@@ -289,7 +288,7 @@ function formatWeddingRow(row) {
     razorpay_enabled: Boolean(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET),
     ai_verify_enabled: RECEIPT_VERIFY_MODE === 'gemini' && Boolean(GEMINI_API_KEY),
     receipt_verify_mode:
-      RECEIPT_VERIFY_MODE === 'gemini' && !GEMINI_API_KEY ? 'ocr' : RECEIPT_VERIFY_MODE,
+      RECEIPT_VERIFY_MODE === 'gemini' && Boolean(GEMINI_API_KEY) ? 'gemini' : 'off',
   };
 }
 
@@ -316,7 +315,7 @@ async function getAppSettings(weddingId) {
       razorpay_enabled: Boolean(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET),
       ai_verify_enabled: RECEIPT_VERIFY_MODE === 'gemini' && Boolean(GEMINI_API_KEY),
       receipt_verify_mode:
-        RECEIPT_VERIFY_MODE === 'gemini' && !GEMINI_API_KEY ? 'ocr' : RECEIPT_VERIFY_MODE,
+        RECEIPT_VERIFY_MODE === 'gemini' && Boolean(GEMINI_API_KEY) ? 'gemini' : 'off',
     };
   }
   return formatWeddingRow(row);
@@ -1211,30 +1210,6 @@ app.put('/api/contributors/:id', async (req, res) => {
   }
 });
 
-async function verifyReceiptWithNodeOCR(file) {
-  if (!file || !String(file.mimetype || '').startsWith('image/')) {
-    return { verified: true, skipped: true };
-  }
-
-  const worker = await createWorker('eng', 1, {
-    cachePath: os.tmpdir(),
-  });
-  try {
-    const result = await worker.recognize(file.buffer);
-    const lower = String(result?.data?.text || '').toLowerCase();
-    const paymentKeywords = [
-      'paid', 'payment', 'upi', 'transaction', 'completed', 'success',
-      'successful', 'debited', 'utr', 'ref', 'gpay', 'google', 'pay',
-      'phonepe', 'paytm', 'bhim', 'bank', 'rs', 'inr', 'sent', 'transfer',
-      'amount', 'received', 'credited', 'order', '₹',
-    ];
-    const isReceipt = paymentKeywords.some((kw) => lower.includes(kw));
-    return { verified: isReceipt, skipped: false };
-  } finally {
-    await worker.terminate();
-  }
-}
-
 async function verifyReceiptWithAI(file) {
   if (!GEMINI_API_KEY || !file || !String(file.mimetype || '').startsWith('image/')) {
     return { verified: true, skipped: true };
@@ -1316,19 +1291,9 @@ app.post('/api/contributors/:id/receipt', upload.single('receipt'), async (req, 
       });
     }
 
-    const effectiveMode =
-      RECEIPT_VERIFY_MODE === 'gemini' && !GEMINI_API_KEY ? 'ocr' : RECEIPT_VERIFY_MODE;
-
-    if (effectiveMode === 'gemini') {
+    if (RECEIPT_VERIFY_MODE === 'gemini' && GEMINI_API_KEY) {
       const aiCheck = await verifyReceiptWithAI(req.file);
       if (!aiCheck.verified) {
-        return res.status(400).json({
-          error: 'Invalid photo! Please upload a payment screenshot instead of a different photo.',
-        });
-      }
-    } else if (effectiveMode === 'ocr') {
-      const ocrCheck = await verifyReceiptWithNodeOCR(req.file);
-      if (!ocrCheck.verified) {
         return res.status(400).json({
           error: 'Invalid photo! Please upload a payment screenshot instead of a different photo.',
         });
