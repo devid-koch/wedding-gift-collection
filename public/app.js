@@ -487,25 +487,23 @@ function renderTable() {
                 : `<img class="receipt-thumb" src="${escapeHtml(row.receipt_path)}" alt="Receipt" onclick="previewReceipt(${row.id})" title="Click to preview" />`
             }
             ${
-              isAdmin || row.payment_status !== 'Done'
-                ? `<button class="btn btn-secondary btn-sm" onclick="triggerUpload(${row.id})">Replace</button>`
-                : ''
-            }
-            ${
               isAdmin
-                ? `<button class="btn btn-danger btn-sm" onclick="removeReceipt(${row.id})" title="Remove receipt">✕</button>`
+                ? `<button class="btn btn-secondary btn-sm" onclick="triggerUpload(${row.id})">Replace</button>
+                   <button class="btn btn-danger btn-sm" onclick="removeReceipt(${row.id})" title="Remove receipt">✕</button>`
                 : ''
             }
           </div>
         `
-        : row.payment_status === 'Done'
-        ? `<span style="color:#15803d;font-weight:600;font-size:0.8rem;">Verified</span>`
-        : `
+        : isAdmin
+        ? `
           <div class="receipt-cell">
             <span class="no-receipt-badge">No Receipt</span>
             <button class="btn btn-primary btn-sm" onclick="triggerUpload(${row.id})">Upload Screenshot</button>
           </div>
-        `;
+        `
+        : row.payment_status === 'Done'
+        ? `<span style="color:#15803d;font-weight:600;font-size:0.8rem;">Verified</span>`
+        : `<span class="no-receipt-badge">Pending</span>`;
 
       const payStatusClass =
         row.payment_status === 'Done'
@@ -534,9 +532,8 @@ function renderTable() {
             />`
         : `<strong>${formatINR(row.amount)}</strong>`;
 
-      const methodCellHtml =
-        isAdmin || row.payment_status !== 'Done'
-          ? `<select
+      const methodCellHtml = isAdmin
+        ? `<select
               class="cell-select method-select"
               onchange="updateField(${row.id}, 'payment_method', this.value)"
             >
@@ -544,7 +541,7 @@ function renderTable() {
               <option value="UPI" ${row.payment_method === 'UPI' ? 'selected' : ''}>UPI</option>
               <option value="Cash" ${row.payment_method === 'Cash' ? 'selected' : ''}>Cash</option>
             </select>`
-          : `<span>${escapeHtml(row.payment_method || '—')}</span>`;
+        : `<span>${escapeHtml(row.payment_method || '—')}</span>`;
 
       const statusCellHtml = isAdmin
         ? `<select

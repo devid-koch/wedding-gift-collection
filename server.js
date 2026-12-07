@@ -999,8 +999,14 @@ app.post('/api/contributors', async (req, res) => {
   }
 });
 
-// Update contributor details
+// Update contributor details (Admin only)
 app.put('/api/contributors/:id', async (req, res) => {
+  if (!getAdminSession(req)) {
+    return res.status(403).json({
+      error: 'Admin login is required to update contributor details.',
+    });
+  }
+
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
@@ -1122,8 +1128,12 @@ app.put('/api/contributors/:id', async (req, res) => {
   }
 });
 
-// Upload payment receipt screenshot
+// Upload payment receipt screenshot (Admin only)
 app.post('/api/contributors/:id/receipt', upload.single('receipt'), async (req, res) => {
+  if (!getAdminSession(req)) {
+    return res.status(403).json({ error: 'Admin login is required to upload a receipt.' });
+  }
+
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
