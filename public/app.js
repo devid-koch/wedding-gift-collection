@@ -38,6 +38,13 @@ const el = {
   hiddenReceiptInput: document.getElementById('hiddenReceiptInput'),
   addGiverBtn: document.getElementById('addGiverBtn'),
   adminBadge: document.getElementById('adminBadge'),
+  refreshBtn: document.getElementById('refreshBtn'),
+  falseReceiptsCard: document.getElementById('falseReceiptsCard'),
+  falseCountText: document.getElementById('falseCountText'),
+  falseReceiptsList: document.getElementById('falseReceiptsList'),
+  adminReviewCard: document.getElementById('adminReviewCard'),
+  reviewQueueCountText: document.getElementById('reviewQueueCountText'),
+  adminReviewList: document.getElementById('adminReviewList'),
   adminSettingsBtn: document.getElementById('adminSettingsBtn'),
   closeCollectionBtn: document.getElementById('closeCollectionBtn'),
   collectionClosingCard: document.getElementById('collectionClosingCard'),
@@ -322,6 +329,8 @@ async function fetchContributors() {
     allContributors = data.contributors;
     renderSummary(data.summary);
     renderFilterCounts();
+    renderFalseReceiptsCard();
+    renderAdminReviewQueue();
     renderTable();
   } catch (err) {
     showToast(err.message, 'error');
@@ -372,6 +381,115 @@ function matchesSearch(name, rawQuery) {
   const target = String(name || '').toLowerCase();
   return tokens.every((t) => target.includes(t));
 }
+
+function renderFalseReceiptsCard() {
+  const flagged = allContributors.filter((r) => r.is_false_receipt);
+  if (flagged.length === 0) {
+    el.falseReceiptsCard.classList.add('hidden');
+    return;
+  }
+
+  el.falseCountText.textContent = `${flagged.length} contributor${flagged.length > 1 ? 's' : ''}`;
+  el.falseReceiptsList.innerHTML = flagged
+    .map((r) => {
+      const thumb = r.receipt_path
+        ? r.receipt_path.toLowerCase().endsWith('.pdf')
+          ? `<button class="btn btn-secondary btn-sm" onclick="previewReceipt(${r.id})">PDF</button>`
+          : `<img class="receipt-thumb" src="${escapeHtml(r.receipt_path)}" alt="False Receipt" onclick="previewReceipt(${r.id})" />`
+        : '';
+      const clearBtn = isAdmin
+        ? `<button class="btn btn-secondary btn-sm" onclick="flagFalseReceipt(${r.id}, false)">Clear</button>`
+        : '';
+      return `
+        <div class="false-item">
+          <div class="false-item-info">
+            ${thumb}
+            <div>
+              <strong>${escapeHtml(r.giver_name)}</strong>
+              <span>Uploaded false / invalid screenshot</span>
+            </div>
+          </div>
+          ${clearBtn}
+        </div>
+      `;
+    })
+    .join('');
+  el.falseReceiptsCard.classList.remove('hidden');
+}
+
+function renderAdminReviewQueue() {
+  if (!isAdmin) {
+    el.adminReviewCard.classList.add('hidden');
+    return;
+  }
+  const inReview = allContributors.filter((r) => r.payment_status === 'In Review');
+  if (inReview.length === 0) {
+    el.adminReviewCard.classList.add('hidden');
+    return;
+  }
+
+  el.reviewQueueCountText.textContent = `${inReview.length} pending approval`;
+  el.adminReviewList.innerHTML = inReview
+    .map((r) => {
+      const thumb = r.receipt_path
+        ? r.receipt_path.toLowerCase().endsWith('.pdf')
+          ? `<button class="btn btn-secondary btn-sm" onclick="previewReceipt(${r.id})">PDF</button>`
+          : `<img class="receipt-thumb" src="${escapeHtml(r.receipt_path)}" alt="Receipt" onclick="previewReceipt(${r.id})" />`
+        : '';
+      const methodLabel = r.payment_method || 'UPI';
+      return `
+        <div class="review-item">
+          <div class="review-item-info">
+            ${thumb}
+            <div>
+              <strong>${escapeHtml(r.giver_name)}</strong>
+              <span>${escapeHtml(methodLabel)} &bull; ${formatINR(r.amount)} ${
+                r.gift_date ? `&bull; ${escapeHtml(r.gift_date)}` : ''
+              }</span>
+            </div>
+          </div>
+          <div class="review-item-actions">
+            <button class="btn btn-primary btn-sm" onclick="approveReview(${r.id})">✓ Approve</button>
+            <button class="btn btn-danger btn-sm" onclick="flagFalseReceipt(${r.id}, true)" title="Mark as False Screenshot">✕ False</button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+  el.adminReviewCard.classList.remove('hidden');
+}
+
+window.approveReview = async function (id) {
+  await updateField(id, 'payment_status', 'Done');
+};
+
+window.flagFalseReceipt = async function (id, isFalse = true) {
+  if (
+    isFalse &&
+    !confirm('Flag this contributor as having uploaded a false screenshot? Their status will revert to Pending.')
+  ) {
+    return;
+  }
+  showLoader(isFalse ? 'Flagging False Screenshot...' : 'Clearing Flag...');
+  try {
+    const res = await fetch(`/api/contributors/${id}/flag-false`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ is_false: isFalse }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to update flag');
+    showToast(
+      isFalse ? 'Flagged as False Screenshot on dashboard.' : 'False screenshot flag cleared.',
+      'success'
+    );
+    await fetchContributors();
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    hideLoader();
+  }
+};
 
 function renderTable() {
   const filtered = allContributors.filter((row) => {
@@ -435,7 +553,10 @@ function renderTable() {
       return `
         <tr class="${rowClass}" data-id="${row.id}">
           <td data-label="#">${idx + 1}</td>
-          <td data-label="Giver" class="giver-name">${escapeHtml(row.giver_name)}</td>
+          <td data-label="Giver" class="giver-name">
+            ${escapeHtml(row.giver_name)}
+            ${row.is_false_receipt ? '<span class="false-row-badge">False Screenshot</span>' : ''}
+          </td>
           <td data-label="Date">
             <input
               type="date"
@@ -477,6 +598,14 @@ function renderTable() {
             ${
               (row.payment_method === 'Cash' || row.payment_status === 'In Review') && !isAdmin
                 ? '<span class="admin-lock-note">Admin review required</span>'
+                : ''
+            }
+            ${
+              isAdmin && row.payment_status === 'In Review'
+                ? `<div style="display:flex; gap:4px; margin-top:4px;">
+                     <button class="btn btn-primary btn-sm" onclick="approveReview(${row.id})">✓ Approve</button>
+                     <button class="btn btn-danger btn-sm" onclick="flagFalseReceipt(${row.id}, true)">✕ False</button>
+                   </div>`
                 : ''
             }
           </td>
@@ -718,6 +847,8 @@ el.adminLoginForm.addEventListener('submit', async (e) => {
     adminUsername = data.username;
     updateAdminUI();
     closeAdminModal();
+    renderAdminReviewQueue();
+    renderFalseReceiptsCard();
     renderTable();
     showToast(`Logged in as Admin (${adminUsername})`, 'success');
   } catch (err) {
@@ -734,6 +865,8 @@ el.adminLogoutBtn.addEventListener('click', async () => {
     isAdmin = false;
     adminUsername = null;
     updateAdminUI();
+    renderAdminReviewQueue();
+    renderFalseReceiptsCard();
     renderTable();
     showToast('Logged out of Admin mode.', 'success');
   } finally {
@@ -1156,6 +1289,17 @@ el.reopenCollectionBtn.addEventListener('click', async () => {
     showToast('Collection reopened!', 'success');
   } catch (err) {
     showToast(err.message, 'error');
+  } finally {
+    hideLoader();
+  }
+});
+
+// Refresh button
+el.refreshBtn.addEventListener('click', async () => {
+  showLoader('Refreshing...');
+  try {
+    await Promise.all([fetchSettings(), fetchContributors()]);
+    showToast('Data refreshed!', 'success');
   } finally {
     hideLoader();
   }

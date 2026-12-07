@@ -1094,6 +1094,7 @@ app.put('/api/contributors/:id', async (req, res) => {
            amount = $3,
            payment_method = $4,
            payment_status = $5,
+           is_false_receipt = CASE WHEN $5 = 'Done' THEN FALSE ELSE is_false_receipt END,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = $6
        RETURNING *`,
@@ -1137,6 +1138,7 @@ app.post('/api/contributors/:id/receipt', upload.single('receipt'), async (req, 
        SET receipt_path = $1,
            receipt_original_name = $2,
            payment_status = 'In Review',
+           is_false_receipt = FALSE,
            payment_method = COALESCE(payment_method, 'UPI'),
            gift_date = COALESCE(gift_date, CURRENT_DATE),
            amount = CASE WHEN amount = 0 AND $4 > 0 THEN $4 ELSE amount END,
@@ -1150,6 +1152,40 @@ app.post('/api/contributors/:id/receipt', upload.single('receipt'), async (req, 
   } catch (err) {
     console.error('POST /api/contributors/:id/receipt error:', err);
     res.status(500).json({ error: 'Failed to upload receipt.' });
+  }
+});
+
+// Flag or unflag a contributor's receipt as false/invalid (Admin only)
+app.post('/api/contributors/:id/flag-false', async (req, res) => {
+  if (!getAdminSession(req)) {
+    return res.status(403).json({ error: 'Admin login is required to flag a receipt.' });
+  }
+
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid contributor ID.' });
+    }
+
+    const isFalse = req.body?.is_false !== undefined ? Boolean(req.body.is_false) : true;
+    const updatedRes = await pool.query(
+      `UPDATE contributors
+       SET is_false_receipt = $1,
+           payment_status = CASE WHEN $1 = TRUE THEN 'Pending' ELSE payment_status END,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $2
+       RETURNING *`,
+      [isFalse, id]
+    );
+
+    if (updatedRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Contributor not found.' });
+    }
+
+    res.json({ contributor: formatRow(updatedRes.rows[0]) });
+  } catch (err) {
+    console.error('POST /api/contributors/:id/flag-false error:', err);
+    res.status(500).json({ error: 'Failed to update false receipt flag.' });
   }
 });
 

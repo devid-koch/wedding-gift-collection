@@ -112,8 +112,9 @@ async function initDb() {
   const schemaSql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
   await pool.query(schemaSql);
 
-  // Ensure Razorpay columns and updated constraints exist on existing DBs
+  // Ensure Razorpay columns, false-receipt flag, and updated constraints exist on existing DBs
   await pool.query(`
+    ALTER TABLE contributors ADD COLUMN IF NOT EXISTS is_false_receipt BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE contributors ADD COLUMN IF NOT EXISTS razorpay_order_id VARCHAR(100);
     ALTER TABLE contributors ADD COLUMN IF NOT EXISTS razorpay_payment_id VARCHAR(100);
     ALTER TABLE contributors DROP CONSTRAINT IF EXISTS contributors_payment_status_check;

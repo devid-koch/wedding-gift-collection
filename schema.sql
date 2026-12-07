@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS contributors (
   payment_status VARCHAR(20) NOT NULL DEFAULT 'Pending' CHECK (payment_status IN ('Pending', 'In Review', 'Done')),
   receipt_path VARCHAR(500),
   receipt_original_name VARCHAR(255),
+  is_false_receipt BOOLEAN NOT NULL DEFAULT FALSE,
+  razorpay_order_id VARCHAR(100),
+  razorpay_payment_id VARCHAR(100),
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT chk_receipt_required_for_done CHECK (

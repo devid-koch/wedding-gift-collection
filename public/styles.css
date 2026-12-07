@@ -353,6 +353,103 @@ body {
   margin-bottom: 20px;
 }
 
+/* False Screenshot Dashboard Alert & Admin Review Queue */
+.false-alert-card {
+  padding: 18px 20px;
+  border-left: 5px solid var(--red-border);
+  background: #fef2f2;
+}
+
+.false-alert-badge {
+  background: var(--red-border);
+  color: #fff;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.false-list,
+.review-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 10px;
+}
+
+.false-item,
+.review-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+
+.false-item {
+  border-color: #fca5a5;
+}
+
+.false-item-info,
+.review-item-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.false-item-info strong,
+.review-item-info strong {
+  display: block;
+  font-size: 0.92rem;
+  color: var(--text);
+}
+
+.false-item-info span,
+.review-item-info span {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.false-row-badge {
+  display: inline-block;
+  background: #fee2e2;
+  color: var(--red-text);
+  border: 1px solid #fca5a5;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  margin-left: 6px;
+}
+
+.review-queue-card {
+  padding: 18px 20px;
+  border-left: 5px solid #d97706;
+  background: #fffbeb;
+}
+
+.review-queue-badge {
+  background: #d97706;
+  color: #fff;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.review-item-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 /* Collection Closing / Gift & Note Card */
 .closing-card {
   padding: 20px 22px;
@@ -1215,7 +1312,104 @@ table {
     margin-bottom: 16px;
   }
 
-  /* Collection Closing / Gift & Note Card */
+  /* False Screenshot Dashboard Alert & Admin Review Queue */
+.false-alert-card {
+  padding: 18px 20px;
+  border-left: 5px solid var(--red-border);
+  background: #fef2f2;
+}
+
+.false-alert-badge {
+  background: var(--red-border);
+  color: #fff;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.false-list,
+.review-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 10px;
+}
+
+.false-item,
+.review-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+
+.false-item {
+  border-color: #fca5a5;
+}
+
+.false-item-info,
+.review-item-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.false-item-info strong,
+.review-item-info strong {
+  display: block;
+  font-size: 0.92rem;
+  color: var(--text);
+}
+
+.false-item-info span,
+.review-item-info span {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.false-row-badge {
+  display: inline-block;
+  background: #fee2e2;
+  color: var(--red-text);
+  border: 1px solid #fca5a5;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  margin-left: 6px;
+}
+
+.review-queue-card {
+  padding: 18px 20px;
+  border-left: 5px solid #d97706;
+  background: #fffbeb;
+}
+
+.review-queue-badge {
+  background: #d97706;
+  color: #fff;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.review-item-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Collection Closing / Gift & Note Card */
 .closing-card {
   padding: 20px 22px;
   border-left: 5px solid var(--lime);

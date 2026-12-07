@@ -37,6 +37,7 @@
       </div>
       <div class="header-actions">
         <span id="adminBadge" class="admin-badge hidden"></span>
+        <button id="refreshBtn" class="btn btn-secondary">↻ Refresh</button>
         <button id="adminSettingsBtn" class="btn btn-secondary hidden">Admin Settings</button>
         <button id="closeCollectionBtn" class="btn btn-secondary hidden">Close Collection</button>
         <button id="adminLogoutBtn" class="btn btn-secondary hidden">Logout</button>
@@ -59,6 +60,24 @@
         <span class="kpi-label">Collected</span>
         <strong id="kpiCollectedCount" class="kpi-value">0 / 0</strong>
       </div>
+    </section>
+
+    <!-- False / Invalid Screenshot Alert Card (Visible on Dashboard) -->
+    <section id="falseReceiptsCard" class="card false-alert-card hidden">
+      <div class="closing-card-header">
+        <span class="false-alert-badge">⚠ False Screenshot Reported</span>
+        <span id="falseCountText" class="closing-date"></span>
+      </div>
+      <div id="falseReceiptsList" class="false-list"></div>
+    </section>
+
+    <!-- Dedicated Admin Review Queue (Visible to Admin when items are In Review) -->
+    <section id="adminReviewCard" class="card review-queue-card hidden">
+      <div class="closing-card-header">
+        <span class="review-queue-badge">Admin Review Queue</span>
+        <span id="reviewQueueCountText" class="closing-date"></span>
+      </div>
+      <div id="adminReviewList" class="review-list"></div>
     </section>
 
     <!-- Collection Closed / Gift & Dashboard Note Card -->
