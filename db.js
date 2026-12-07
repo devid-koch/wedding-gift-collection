@@ -54,7 +54,6 @@ const INITIAL_GIVERS = [
   'Poushali Nag',
   'Pradunya Hazarika',
   'Prashant Kumar Mohanta',
-  'Rhishav Kumar Barman',
   'Sauvik Nath',
   'Somnath Mandal',
   'Sujata Kalita',
