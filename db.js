@@ -1,7 +1,16 @@
 const fs = require('fs');
 const path = require('path');
+const dns = require('dns');
 const { MongoClient, Binary } = require('mongodb');
 require('dotenv').config();
+
+if (process.platform === 'win32') {
+  try {
+    dns.setServers(['8.8.8.8', '1.1.1.1']);
+  } catch {
+    // ignore if DNS override is not permitted
+  }
+}
 
 const INITIAL_GIVERS = [
   'Amlan Jyoti Bordoloi',
@@ -99,19 +108,16 @@ async function initDb() {
   let defaultWeddingId = 1;
   if (weddingCount === 0) {
     defaultWeddingId = await getNextId('weddings');
-    const hasLocalLoader = fs.existsSync(
-      path.join(__dirname, 'uploads', '1796630786017-b57b98a840db.jpg')
-    );
     await db.collection('weddings').insertOne({
       id: defaultWeddingId,
       title: "Pradunya's Wedding Gift Collection",
-      payee_name: 'Devid Koch',
-      upi_id: '8486305263.etb@icici',
-      default_amount: 160,
-      total_budget: 15000,
+      payee_name: 'Nilam Jyoti Sharma',
+      upi_id: '',
+      default_amount: 0,
+      total_budget: 0,
       last_collection_date: '',
       custom_qr_path: '',
-      loader_image_path: hasLocalLoader ? '/uploads/1796630786017-b57b98a840db.jpg' : '',
+      loader_image_path: '',
       is_closed: false,
       gift_photo_path: '',
       gift_receipt_path: '',
@@ -142,7 +148,7 @@ async function initDb() {
         giver_name: name,
         giver_name_lower: name.trim().toLowerCase(),
         gift_date: '',
-        amount: 160,
+        amount: 0,
         payment_method: null,
         payment_status: 'Pending',
         is_false_receipt: false,
