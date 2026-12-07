@@ -712,7 +712,7 @@ el.hiddenReceiptInput.addEventListener('change', async (e) => {
     await fetchContributors();
   } catch (err) {
     showToast(err.message, 'error');
-    if (err.message.includes('Please upload a valid payment screenshot')) {
+    if (err.message.includes('payment receipt screenshot')) {
       alert(err.message);
     }
   } finally {
