@@ -9,37 +9,33 @@ let adminUsername = null;
 let adminPollTimer = null;
 let lastKnownReceipts = new Map();
 let justUploadedReceiptPaths = new Set();
-let audioUnlocked = false;
+let adminAudioUnlocked = false;
 const adminNotificationAudio = new Audio('/sounds/poisa-ahil.mp3');
+adminNotificationAudio.preload = 'auto';
 const userUploadAudio = new Audio('/sounds/thank-you.mp3');
+userUploadAudio.preload = 'auto';
 
-function unlockSingleAudio(audioEl) {
+function unlockAdminAudio() {
+  if (!isAdmin || adminAudioUnlocked) return;
   try {
-    audioEl.volume = 0;
-    audioEl.muted = true;
-    const p = audioEl.play();
+    adminNotificationAudio.volume = 0;
+    adminNotificationAudio.muted = true;
+    const p = adminNotificationAudio.play();
     if (p && typeof p.then === 'function') {
       p.then(() => {
-        audioEl.pause();
-        audioEl.currentTime = 0;
-        audioEl.muted = false;
-        audioEl.volume = 1;
+        adminNotificationAudio.pause();
+        adminNotificationAudio.currentTime = 0;
+        adminNotificationAudio.muted = false;
+        adminNotificationAudio.volume = 1;
+        adminAudioUnlocked = true;
       }).catch(() => {
-        audioEl.muted = false;
-        audioEl.volume = 1;
+        adminNotificationAudio.muted = false;
+        adminNotificationAudio.volume = 1;
       });
     }
   } catch {
-    audioEl.muted = false;
-    audioEl.volume = 1;
-  }
-}
-
-function unlockNotificationAudio() {
-  if (audioUnlocked) return;
-  audioUnlocked = true;
-  if (isAdmin) {
-    unlockSingleAudio(adminNotificationAudio);
+    adminNotificationAudio.muted = false;
+    adminNotificationAudio.volume = 1;
   }
 }
 
@@ -65,7 +61,11 @@ function playUserUploadSound() {
   playAudioElement(userUploadAudio);
 }
 
-document.addEventListener('pointerdown', unlockNotificationAudio, { once: true });
+document.addEventListener('pointerdown', () => {
+  if (isAdmin && !adminAudioUnlocked) {
+    unlockAdminAudio();
+  }
+});
 
 const el = {
   weddingLoader: document.getElementById('weddingLoader'),
@@ -406,8 +406,6 @@ function startLiveUploadPolling() {
         if (newlyUploaded.length > 0) {
           if (isAdmin) {
             playAdminNotificationSound();
-          } else {
-            playUserUploadSound();
           }
           const names = newlyUploaded.map((r) => r.giver_name).join(', ');
           showToast(`New payment screenshot uploaded by ${names}!`, 'success');
@@ -748,7 +746,6 @@ window.updateField = async function (id, field, value) {
 };
 
 window.triggerUpload = function (id) {
-  unlockNotificationAudio();
   pendingUploadId = id;
   el.hiddenReceiptInput.value = '';
   el.hiddenReceiptInput.click();
@@ -922,7 +919,6 @@ el.adminLoginModal.querySelector('.modal-backdrop').addEventListener('click', cl
 
 el.adminLoginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
-  unlockNotificationAudio();
   const username = document.getElementById('adminUsername').value.trim();
   const password = document.getElementById('adminPassword').value;
 
@@ -938,6 +934,7 @@ el.adminLoginForm.addEventListener('submit', async (e) => {
 
     isAdmin = true;
     adminUsername = data.username;
+    unlockAdminAudio();
     updateAdminUI();
     closeAdminModal();
     renderFalseReceiptsCard();
