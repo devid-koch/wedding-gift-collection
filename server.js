@@ -1068,16 +1068,15 @@ app.put('/api/contributors/:id', async (req, res) => {
       payment_status = 'Pending';
     }
 
-    // Marking Cash payment as Done (or changing from Done) requires Admin login
+    // Marking payment as Done (for Cash or UPI) requires Admin login
     if (
-      payment_method === 'Cash' &&
       req.body.payment_status !== undefined &&
       payment_status !== existing.payment_status &&
-      payment_status !== 'In Review' &&
+      payment_status === 'Done' &&
       !isAdmin
     ) {
       return res.status(403).json({
-        error: 'Admin login is required to approve Cash payment.',
+        error: 'Admin login is required to approve payment as Done.',
       });
     }
 
@@ -1137,7 +1136,7 @@ app.post('/api/contributors/:id/receipt', upload.single('receipt'), async (req, 
       `UPDATE contributors
        SET receipt_path = $1,
            receipt_original_name = $2,
-           payment_status = 'Done',
+           payment_status = 'In Review',
            payment_method = COALESCE(payment_method, 'UPI'),
            gift_date = COALESCE(gift_date, CURRENT_DATE),
            amount = CASE WHEN amount = 0 AND $4 > 0 THEN $4 ELSE amount END,

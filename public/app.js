@@ -475,7 +475,7 @@ function renderTable() {
               <option value="Done" ${row.payment_status === 'Done' ? 'selected' : ''}>Done</option>
             </select>
             ${
-              row.payment_method === 'Cash' && !isAdmin
+              (row.payment_method === 'Cash' || row.payment_status === 'In Review') && !isAdmin
                 ? '<span class="admin-lock-note">Admin review required</span>'
                 : ''
             }
@@ -490,14 +490,18 @@ window.handlePaymentStatusChange = async function (id, selectEl) {
   const newStatus = selectEl.value;
   const row = allContributors.find((c) => c.id === id);
 
-  if (row && row.payment_method === 'Cash') {
-    if (newStatus === 'Done' && !isAdmin) {
-      selectEl.value = row.payment_status;
-      showToast('Cash payments must be approved by Admin.', 'error');
-      return;
-    }
-  } else if (newStatus === 'Done' && (!row || !row.receipt_path)) {
-    selectEl.value = 'Pending';
+  if (newStatus === 'Done' && !isAdmin) {
+    selectEl.value = row ? row.payment_status : 'Pending';
+    showToast('Payment must be approved by Admin to mark as Done.', 'error');
+    return;
+  }
+
+  if (
+    (!row || row.payment_method !== 'Cash') &&
+    newStatus === 'Done' &&
+    (!row || !row.receipt_path)
+  ) {
+    selectEl.value = row ? row.payment_status : 'Pending';
     showToast(
       'Cannot mark UPI payment as Done without uploading a payment receipt screenshot!',
       'error'
@@ -553,7 +557,7 @@ el.hiddenReceiptInput.addEventListener('change', async (e) => {
     if (!res.ok) {
       throw new Error(data.error || 'Receipt upload failed');
     }
-    showToast('Payment receipt uploaded & marked as Done!', 'success');
+    showToast('Payment screenshot uploaded! Sent to In Review for Admin approval.', 'success');
     await fetchContributors();
   } catch (err) {
     showToast(err.message, 'error');
