@@ -675,9 +675,7 @@ async function verifyReceiptContainsAmount(file, expectedAmount) {
   const hasPaymentWord = paymentKeywords.some((kw) => lowerText.includes(kw));
 
   if (!hasAmount || !hasPaymentWord) {
-    throw new Error(
-      `Could not verify ₹${target} payment receipt in this photo. Please upload a valid payment screenshot!`
-    );
+    throw new Error('Invalid photo! Please upload a valid payment receipt screenshot.');
   }
   return true;
 }
@@ -694,17 +692,9 @@ el.hiddenReceiptInput.addEventListener('change', async (e) => {
       ? Number(currentSettings.default_amount)
       : 320;
 
-  showLoader(`Scanning Receipt for ₹${expectedAmount}...`);
+  showLoader('Verifying Payment Receipt...');
   try {
-    try {
-      await verifyReceiptContainsAmount(file, expectedAmount);
-    } catch (ocrErr) {
-      if (isAdmin && confirm(`${ocrErr.message}\n\nAs Admin, do you want to upload it anyway?`)) {
-        // Admin override
-      } else {
-        throw ocrErr;
-      }
-    }
+    await verifyReceiptContainsAmount(file, expectedAmount);
 
     el.loaderText.textContent = 'Uploading Payment Receipt...';
     const formData = new FormData();
