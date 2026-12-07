@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nilam Jyoti Sharma — Wedding Gift Collection</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Wedding Loader Overlay -->
+  <div id="weddingLoader" class="wedding-loader" role="status" aria-live="polite">
+    <div class="loader-card">
+      <div class="rings-spinner" aria-hidden="true">
+        <img id="loaderCustomImg" class="loader-custom-img hidden" src="" alt="Wedding Loader" />
+        <svg id="loaderRingsSvg" viewBox="0 0 80 54" width="84" height="56" fill="none">
+          <circle class="ring ring-left" cx="28" cy="28" r="17" stroke="#e1fb7b" stroke-width="4" />
+          <circle class="ring ring-right" cx="52" cy="28" r="17" stroke="#ffffff" stroke-width="4" />
+          <polygon class="ring-gem" points="40,4 45,11 40,16 35,11" fill="#e1fb7b" />
+        </svg>
+      </div>
+      <div id="loaderText" class="loader-text">Loading Wedding Collection...</div>
+    </div>
+  </div>
+
+  <div class="container">
+    <!-- Sheet Title -->
+    <header class="sheet-header">
+      <div>
+        <div class="wedding-switcher-row">
+          <select id="weddingSelect" class="wedding-select" aria-label="Select Wedding"></select>
+          <button id="newWeddingBtn" class="btn btn-secondary btn-sm hidden">+ New Wedding</button>
+        </div>
+        <h1 id="weddingTitleHeading">Pradunya's Wedding Gift Collection</h1>
+        <p class="subtitle">
+          Collection managed by <span id="payeeSubtitleName">Nilam Jyoti Sharma</span>. Track gifts and payment receipts; pending or unpaid contributors are highlighted in red.
+          <span id="lastDateBadge" class="last-date-badge hidden"></span>
+        </p>
+      </div>
+      <div class="header-actions">
+        <span id="adminBadge" class="admin-badge hidden"></span>
+        <button id="adminSettingsBtn" class="btn btn-secondary hidden">Admin Settings</button>
+        <button id="closeCollectionBtn" class="btn btn-secondary hidden">Close Collection</button>
+        <button id="adminLogoutBtn" class="btn btn-secondary hidden">Logout</button>
+        <button id="addGiverBtn" class="btn btn-primary hidden">+ Add Giver</button>
+      </div>
+    </header>
+
+    <!-- KPI Summary Cards (Matches Google Sheet Row 4-5) -->
+    <section class="kpi-grid" aria-label="Collection Summary">
+      <div class="kpi-card">
+        <span class="kpi-label">Total Collected</span>
+        <strong id="kpiTotalCollected" class="kpi-value">₹0</strong>
+        <span id="kpiBudgetSub" class="kpi-sub hidden"></span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Total Contributors</span>
+        <strong id="kpiTotalContributors" class="kpi-value">0</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Collected</span>
+        <strong id="kpiCollectedCount" class="kpi-value">0 / 0</strong>
+      </div>
+    </section>
+
+    <!-- Collection Closed / Gift & Dashboard Note Card -->
+    <section id="collectionClosingCard" class="card closing-card hidden">
+      <div class="closing-card-header">
+        <span id="closingStatusBadge" class="closing-badge">Collection Closed</span>
+        <span id="closingDateText" class="closing-date"></span>
+      </div>
+      <p id="dashboardNoteText" class="closing-note hidden"></p>
+      <div id="closingMediaRow" class="closing-media-row"></div>
+    </section>
+
+    <!-- Payment Method Breakdown & Dashboard QR Code -->
+    <section class="dashboard-row">
+      <div class="card breakdown-card">
+        <h2>Payment Method Breakdown</h2>
+        <div class="table-wrap">
+          <table class="summary-table">
+            <thead>
+              <tr>
+                <th>Payment Method</th>
+                <th>Count</th>
+                <th>Total Amount</th>
+              </tr>
+            </thead>
+            <tbody id="methodBreakdownBody">
+              <!-- Populated by JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="dashboardQrCard" class="card breakdown-card dashboard-qr-card hidden">
+        <h2>Scan &amp; Pay (UPI QR)</h2>
+        <div class="dashboard-qr-content">
+          <img id="dashboardQrImg" src="" alt="Payment QR Code" class="dashboard-qr-img" title="Click to enlarge" />
+          <div class="dashboard-qr-meta">
+            <div><span class="muted">Payee:</span> <strong id="dashboardQrPayee">Nilam Jyoti Sharma</strong></div>
+            <div id="dashboardQrUpiWrap" class="hidden"><span class="muted">UPI ID:</span> <strong id="dashboardQrUpi"></strong></div>
+            <div id="dashboardQrAmountWrap" class="hidden"><span class="muted">Contribution:</span> <strong id="dashboardQrAmount"></strong></div>
+            <div id="dashboardPayActions" class="hidden" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px;">
+              <button type="button" id="dashboardCopyUpiBtn" class="btn btn-primary btn-sm">Copy UPI ID</button>
+              <a id="dashboardSaveQrBtn" href="#" download="payment-qr.png" class="btn btn-secondary btn-sm" style="text-decoration:none;">Save QR</a>
+            </div>
+            <p class="dashboard-qr-hint">1. Scan QR or Copy UPI ID &bull; 2. Pay in GPay / PhonePe &bull; 3. Tap Upload Screenshot on your name below.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Filter & Search Toolbar -->
+    <section class="toolbar">
+      <div class="search-box">
+        <input type="search" id="searchInput" placeholder="Search giver name..." aria-label="Search giver name" autocomplete="off" />
+        <button type="button" id="clearSearchBtn" class="search-clear hidden" aria-label="Clear search">&times;</button>
+      </div>
+      <div class="filter-group">
+        <button class="filter-btn active" data-filter="all">All (<span id="countAll">0</span>)</button>
+        <button class="filter-btn filter-pending" data-filter="pending">Pending / Unpaid (<span id="countPending">0</span>)</button>
+        <button class="filter-btn filter-review" data-filter="review">In Review (<span id="countReview">0</span>)</button>
+        <button class="filter-btn filter-done" data-filter="done">Payment Done (<span id="countDone">0</span>)</button>
+      </div>
+    </section>
+
+    <!-- Main Contributors Table -->
+    <section class="card">
+      <div class="table-wrap">
+        <table class="main-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Giver Name</th>
+              <th>Date</th>
+              <th>Amount (₹)</th>
+              <th>Payment Method</th>
+              <th>Payment Receipt</th>
+              <th>Payment Status</th>
+            </tr>
+          </thead>
+          <tbody id="contributorsBody">
+            <!-- Populated by JS -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- Hidden file input for per-row receipt upload -->
+  <input type="file" id="hiddenReceiptInput" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" hidden />
+
+  <!-- Add Giver Modal -->
+  <div id="addModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="addModalTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="addModalTitle">Add New Giver</h3>
+        <button class="modal-close" id="closeAddModal" aria-label="Close">&times;</button>
+      </div>
+      <form id="addGiverForm">
+        <div class="form-group">
+          <label for="newGiverName">Giver Name *</label>
+          <input type="text" id="newGiverName" required placeholder="e.g. Rahul Sharma" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="newGiftDate">Date</label>
+            <input type="date" id="newGiftDate" />
+          </div>
+          <div class="form-group">
+            <label for="newAmount">Amount (₹)</label>
+            <input type="number" id="newAmount" min="0" step="1" value="0" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="newMethod">Payment Method</label>
+          <select id="newMethod">
+            <option value="">— Select —</option>
+            <option value="UPI">UPI</option>
+            <option value="Cash">Cash</option>
+          </select>
+        </div>
+        <p class="form-hint">Note: New givers start as <strong>Payment Pending</strong>. Upload a payment screenshot on the table row to mark Payment Done.</p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="cancelAddModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add Giver</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Receipt Preview Modal -->
+  <div id="receiptModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="receiptModalTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content modal-lg">
+      <div class="modal-header">
+        <h3 id="receiptModalTitle">Payment Receipt</h3>
+        <button class="modal-close" id="closeReceiptModal" aria-label="Close">&times;</button>
+      </div>
+      <div id="receiptPreviewBody" class="receipt-preview-body"></div>
+    </div>
+  </div>
+
+  <!-- Admin Login Modal -->
+  <div id="adminLoginModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="adminLoginTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="adminLoginTitle">Admin Login</h3>
+        <button class="modal-close" id="closeAdminModal" aria-label="Close">&times;</button>
+      </div>
+      <form id="adminLoginForm">
+        <div class="form-group">
+          <label for="adminUsername">Username</label>
+          <input type="text" id="adminUsername" required autocomplete="username" placeholder="admin" />
+        </div>
+        <div class="form-group">
+          <label for="adminPassword">Password</label>
+          <input type="password" id="adminPassword" required autocomplete="current-password" placeholder="Enter admin password" />
+        </div>
+        <p class="form-hint">Admin login is required to update payment status for <strong>Cash</strong> contributors.</p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="cancelAdminModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Login</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Admin Settings Modal -->
+  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="settingsModalTitle">Admin Settings</h3>
+        <button class="modal-close" id="closeSettingsModal" aria-label="Close">&times;</button>
+      </div>
+      <form id="settingsForm">
+        <div class="form-group">
+          <label for="settingWeddingTitle">Wedding / Collection Title</label>
+          <input type="text" id="settingWeddingTitle" placeholder="e.g. Pradunya's Wedding Gift Collection" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="settingPayeeName">Payee / Collector Name</label>
+            <input type="text" id="settingPayeeName" placeholder="Nilam Jyoti Sharma" />
+          </div>
+          <div class="form-group">
+            <label for="settingLastDate">Last Date of Collection</label>
+            <input type="date" id="settingLastDate" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="settingUpiId">Receiver UPI ID</label>
+          <input type="text" id="settingUpiId" placeholder="e.g. nilamjyoti@okaxis" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="settingTotalBudget">Total Budget (₹)</label>
+            <input type="number" id="settingTotalBudget" min="0" step="1" value="0" placeholder="e.g. 10000" />
+          </div>
+          <div class="form-group">
+            <label for="settingDefaultAmount">Default Individual (₹)</label>
+            <input type="number" id="settingDefaultAmount" min="0" step="1" value="0" />
+          </div>
+        </div>
+        <p id="budgetSplitPreview" class="form-hint hidden"></p>
+        <label class="checkbox-row">
+          <input type="checkbox" id="settingSplitBudget" />
+          <span>Divide Total Budget equally among all contributors (overwrites amounts)</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="settingApplyToZero" />
+          <span>Apply Default Individual amount to Pending contributors at ₹0</span>
+        </label>
+        <div class="form-group" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
+          <label for="settingQrInput">Custom Payment QR Code (Optional)</label>
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <input type="file" id="settingQrInput" accept="image/png,image/jpeg,image/webp,image/gif" style="flex:1;" />
+            <button type="button" id="uploadQrBtn" class="btn btn-secondary btn-sm">Upload QR</button>
+            <button type="button" id="removeQrBtn" class="btn btn-danger btn-sm hidden">Remove QR</button>
+          </div>
+          <div id="settingQrPreviewWrap" class="hidden" style="margin-top:10px; text-align:center;">
+            <img id="settingQrPreview" src="" alt="Custom QR Preview" style="width:120px; height:120px; object-fit:contain; border:1px solid var(--border); border-radius:8px;" />
+          </div>
+        </div>
+        <div class="form-group" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
+          <label for="settingLoaderInput">Custom Loader Image (Optional)</label>
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <input type="file" id="settingLoaderInput" accept="image/png,image/jpeg,image/webp,image/gif" style="flex:1;" />
+            <button type="button" id="uploadLoaderBtn" class="btn btn-secondary btn-sm">Upload Loader</button>
+            <button type="button" id="removeLoaderBtn" class="btn btn-danger btn-sm hidden">Remove</button>
+          </div>
+          <div id="settingLoaderPreviewWrap" class="hidden" style="margin-top:10px; text-align:center;">
+            <img id="settingLoaderPreview" src="" alt="Loader Preview" style="width:84px; height:84px; object-fit:cover; border:2px solid var(--lime); border-radius:50%;" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="cancelSettingsModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- New Wedding Modal -->
+  <div id="newWeddingModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="newWeddingTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="newWeddingTitle">Create New Wedding</h3>
+        <button class="modal-close" id="closeNewWeddingModal" aria-label="Close">&times;</button>
+      </div>
+      <form id="newWeddingForm">
+        <div class="form-group">
+          <label for="newWeddingName">Wedding / Collection Title *</label>
+          <input type="text" id="newWeddingName" required placeholder="e.g. Rahul's Wedding Gift Collection" />
+        </div>
+        <div class="form-group">
+          <label for="newWeddingPayee">Payee / Collector Name</label>
+          <input type="text" id="newWeddingPayee" value="Nilam Jyoti Sharma" />
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="copyGiversCheck" checked />
+          <span>Copy contributor names from the current wedding</span>
+        </label>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="cancelNewWeddingModal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create Wedding</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Close Collection Modal -->
+  <div id="closeCollectionModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="closeCollectionTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="closeCollectionTitle">Close Collection &amp; Add Gift Proof</h3>
+        <button class="modal-close" id="closeCollectionModalBtn" aria-label="Close">&times;</button>
+      </div>
+      <form id="closeCollectionForm">
+        <div class="form-group">
+          <label for="giftPhotoInput">Gift Photo (Optional if receipt uploaded)</label>
+          <input type="file" id="giftPhotoInput" accept="image/png,image/jpeg,image/webp,image/gif" />
+          <div id="giftPhotoCurrent" class="form-hint hidden" style="margin-top:6px;"></div>
+        </div>
+        <div class="form-group">
+          <label for="giftReceiptInput">Gift Buying Receipt (Optional if gift photo uploaded)</label>
+          <input type="file" id="giftReceiptInput" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" />
+          <div id="giftReceiptCurrent" class="form-hint hidden" style="margin-top:6px;"></div>
+        </div>
+        <div class="form-group">
+          <label for="closingNoteInput">Note for Dashboard</label>
+          <textarea id="closingNoteInput" rows="3" placeholder="e.g. Purchased the wedding gift! Thank you everyone for contributing."></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="reopenCollectionBtn" class="btn btn-danger hidden" style="margin-right:auto;">Reopen Collection</button>
+          <button type="button" class="btn btn-secondary" id="cancelCloseCollectionBtn">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save &amp; Close Collection</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

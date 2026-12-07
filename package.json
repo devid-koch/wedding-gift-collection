@@ -1,0 +1,16 @@
+{
+  "name": "wedding-gift-collection",
+  "version": "1.0.0",
+  "description": "Pradunya's Wedding Gift Collection tracker with PostgreSQL and payment receipt upload",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.21.1",
+    "multer": "^2.5.0",
+    "pg": "^8.13.1",
+    "qrcode": "^1.5.4"
+  }
+}
