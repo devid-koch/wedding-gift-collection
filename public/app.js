@@ -639,16 +639,44 @@ window.triggerUpload = function (id) {
 };
 
 async function verifyReceiptContainsAmount(file, expectedAmount) {
-  if (!file || !file.type.startsWith('image/') || typeof Tesseract === 'undefined') {
+  if (!file || !file.type.startsWith('image/')) {
     return true;
   }
+  if (typeof Tesseract === 'undefined') {
+    throw new Error('Receipt scanner is still loading. Please wait a moment and try again.');
+  }
+
   const result = await Tesseract.recognize(file, 'eng');
   const rawText = (result?.data?.text || '').replace(/,/g, ' ');
+  const lowerText = rawText.toLowerCase();
   const target = String(Math.round(Number(expectedAmount || 320)));
-  const regex = new RegExp(`(?:^|\\D)${target}(?:\\.00)?(?:\\D|$)`);
-  if (!regex.test(rawText)) {
+  const amountRegex = new RegExp(`(?:^|\\D)${target}(?:\\.00)?(?:\\D|$)`);
+  const paymentKeywords = [
+    'paid',
+    'payment',
+    'upi',
+    'transaction',
+    'completed',
+    'success',
+    'debited',
+    'utr',
+    'ref',
+    'gpay',
+    'google pay',
+    'phonepe',
+    'paytm',
+    'bank',
+    'rs',
+    'inr',
+    '₹',
+  ];
+
+  const hasAmount = amountRegex.test(rawText);
+  const hasPaymentWord = paymentKeywords.some((kw) => lowerText.includes(kw));
+
+  if (!hasAmount || !hasPaymentWord) {
     throw new Error(
-      `Could not detect ₹${target} in this photo. Please upload a valid payment screenshot!`
+      `Could not verify ₹${target} payment receipt in this photo. Please upload a valid payment screenshot!`
     );
   }
   return true;
@@ -668,8 +696,14 @@ el.hiddenReceiptInput.addEventListener('change', async (e) => {
 
   showLoader(`Scanning Receipt for ₹${expectedAmount}...`);
   try {
-    if (!isAdmin) {
+    try {
       await verifyReceiptContainsAmount(file, expectedAmount);
+    } catch (ocrErr) {
+      if (isAdmin && confirm(`${ocrErr.message}\n\nAs Admin, do you want to upload it anyway?`)) {
+        // Admin override
+      } else {
+        throw ocrErr;
+      }
     }
 
     el.loaderText.textContent = 'Uploading Payment Receipt...';
