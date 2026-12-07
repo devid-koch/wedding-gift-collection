@@ -27,6 +27,9 @@ const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || '';
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || '';
 const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || '';
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
+const RECEIPT_VERIFY_MODE = (
+  process.env.RECEIPT_VERIFY_MODE || (GEMINI_API_KEY ? 'gemini' : 'ocr')
+).toLowerCase();
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const ALLOWED_MIME_TYPES = new Set([
   'image/png',
@@ -283,7 +286,9 @@ function formatWeddingRow(row) {
     closing_note: row.closing_note || '',
     closed_at: row.closed_at || null,
     razorpay_enabled: Boolean(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET),
-    ai_verify_enabled: Boolean(GEMINI_API_KEY),
+    ai_verify_enabled: RECEIPT_VERIFY_MODE === 'gemini' && Boolean(GEMINI_API_KEY),
+    receipt_verify_mode:
+      RECEIPT_VERIFY_MODE === 'gemini' && !GEMINI_API_KEY ? 'ocr' : RECEIPT_VERIFY_MODE,
   };
 }
 
@@ -308,7 +313,9 @@ async function getAppSettings(weddingId) {
       closing_note: '',
       closed_at: null,
       razorpay_enabled: Boolean(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET),
-      ai_verify_enabled: Boolean(GEMINI_API_KEY),
+      ai_verify_enabled: RECEIPT_VERIFY_MODE === 'gemini' && Boolean(GEMINI_API_KEY),
+      receipt_verify_mode:
+        RECEIPT_VERIFY_MODE === 'gemini' && !GEMINI_API_KEY ? 'ocr' : RECEIPT_VERIFY_MODE,
     };
   }
   return formatWeddingRow(row);
@@ -1204,7 +1211,12 @@ app.put('/api/contributors/:id', async (req, res) => {
 });
 
 async function verifyReceiptWithAI(file) {
-  if (!GEMINI_API_KEY || !file || !String(file.mimetype || '').startsWith('image/')) {
+  if (
+    RECEIPT_VERIFY_MODE !== 'gemini' ||
+    !GEMINI_API_KEY ||
+    !file ||
+    !String(file.mimetype || '').startsWith('image/')
+  ) {
     return { verified: true, skipped: true };
   }
 

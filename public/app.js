@@ -736,7 +736,8 @@ el.hiddenReceiptInput.addEventListener('change', async (e) => {
 
   showLoader('Verifying Payment Receipt...');
   try {
-    if (!currentSettings?.ai_verify_enabled) {
+    const verifyMode = currentSettings?.receipt_verify_mode || 'ocr';
+    if (verifyMode === 'ocr') {
       await verifyReceiptIsPaymentScreenshot(file);
     }
 
