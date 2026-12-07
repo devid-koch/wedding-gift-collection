@@ -393,6 +393,8 @@ function renderTable() {
     return;
   }
 
+  const todayStr = new Date().toISOString().slice(0, 10);
+
   el.contributorsBody.innerHTML = filtered
     .map((row, idx) => {
       const rowClass =
@@ -438,7 +440,7 @@ function renderTable() {
             <input
               type="date"
               class="cell-input date-input"
-              value="${escapeHtml(row.gift_date || '')}"
+              value="${escapeHtml(row.gift_date || todayStr)}"
               onchange="updateField(${row.id}, 'gift_date', this.value)"
             />
           </td>
@@ -630,6 +632,7 @@ function closeAddModal() {
 }
 
 el.addGiverBtn.addEventListener('click', () => {
+  document.getElementById('newGiftDate').value = new Date().toISOString().slice(0, 10);
   el.addModal.classList.remove('hidden');
   document.getElementById('newGiverName').focus();
 });
