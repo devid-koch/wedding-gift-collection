@@ -638,6 +638,57 @@ window.triggerUpload = function (id) {
   el.hiddenReceiptInput.click();
 };
 
+async function preprocessImageForOcr(file) {
+  const img = await new Promise((resolve, reject) => {
+    const image = new Image();
+    const url = URL.createObjectURL(file);
+    image.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(image);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Invalid image file.'));
+    };
+    image.src = url;
+  });
+
+  const maxW = 1100;
+  let { width, height } = img;
+  if (width > maxW) {
+    height = Math.round((height * maxW) / width);
+    width = maxW;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const imgData = ctx.getImageData(0, 0, width, height);
+  const d = imgData.data;
+
+  // Detect dark-mode screenshot (average luminance < 115)
+  let totalLum = 0;
+  for (let i = 0; i < d.length; i += 16) {
+    totalLum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  }
+  const avgLum = totalLum / (d.length / 16);
+  const isDark = avgLum < 115;
+
+  // Convert to high-contrast black-on-white grayscale for Tesseract
+  for (let i = 0; i < d.length; i += 4) {
+    let gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    if (isDark) gray = 255 - gray;
+    // Boost contrast
+    gray = Math.min(255, Math.max(0, (gray - 128) * 1.6 + 128));
+    d[i] = d[i + 1] = d[i + 2] = gray;
+  }
+  ctx.putImageData(imgData, 0, 0);
+  return canvas;
+}
+
 async function verifyReceiptContainsAmount(file, expectedAmount) {
   if (!file || !file.type.startsWith('image/')) {
     return true;
@@ -646,38 +697,38 @@ async function verifyReceiptContainsAmount(file, expectedAmount) {
     throw new Error('Receipt scanner is still loading. Please wait a moment and try again.');
   }
 
-  const result = await Tesseract.recognize(file, 'eng');
-  const rawText = (result?.data?.text || '').replace(/,/g, ' ');
-  const lowerText = rawText.toLowerCase();
   const target = String(Math.round(Number(expectedAmount || 320)));
   const amountRegex = new RegExp(`(?:^|\\D)${target}(?:\\.00)?(?:\\D|$)`);
   const paymentKeywords = [
-    'paid',
-    'payment',
-    'upi',
-    'transaction',
-    'completed',
-    'success',
-    'debited',
-    'utr',
-    'ref',
-    'gpay',
-    'google pay',
-    'phonepe',
-    'paytm',
-    'bank',
-    'rs',
-    'inr',
-    '₹',
+    'paid', 'payment', 'upi', 'transaction', 'completed', 'success',
+    'debited', 'utr', 'ref', 'gpay', 'google', 'pay', 'phonepe',
+    'paytm', 'bhim', 'bank', 'rs', 'inr', 'sent', 'to', 'transfer', '₹',
   ];
 
-  const hasAmount = amountRegex.test(rawText);
-  const hasPaymentWord = paymentKeywords.some((kw) => lowerText.includes(kw));
+  const checkText = (text) => {
+    const cleaned = String(text || '')
+      .replace(/,/g, '')
+      .replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, '0');
+    const lower = cleaned.toLowerCase();
+    const hasAmount = amountRegex.test(cleaned);
+    const hasPaymentWord = paymentKeywords.some((kw) => lower.includes(kw));
+    return hasAmount && hasPaymentWord;
+  };
 
-  if (!hasAmount || !hasPaymentWord) {
-    throw new Error('Invalid photo! Please upload a valid payment receipt screenshot.');
+  // Pass 1: Preprocessed high-contrast (handles dark-mode GPay/PhonePe)
+  const processedCanvas = await preprocessImageForOcr(file);
+  const res1 = await Tesseract.recognize(processedCanvas, 'eng');
+  if (checkText(res1?.data?.text)) {
+    return true;
   }
-  return true;
+
+  // Pass 2: Fallback on original image
+  const res2 = await Tesseract.recognize(file, 'eng');
+  if (checkText(res2?.data?.text)) {
+    return true;
+  }
+
+  throw new Error('Invalid photo! Please upload a valid payment receipt screenshot.');
 }
 
 el.hiddenReceiptInput.addEventListener('change', async (e) => {
