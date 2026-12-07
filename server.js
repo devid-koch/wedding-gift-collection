@@ -5,9 +5,10 @@ const crypto = require('crypto');
 const express = require('express');
 const multer = require('multer');
 const QRCode = require('qrcode');
+const { Binary } = require('mongodb');
 require('dotenv').config();
 
-const { pool, initDb } = require('./db');
+const { getDb, getNextId, initDb } = require('./db');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -64,6 +65,7 @@ app.post(
   express.raw({ type: 'application/json' }),
   async (req, res) => {
     try {
+      await ensureInitialized();
       if (!RAZORPAY_WEBHOOK_SECRET) {
         return res.status(503).json({ error: 'Razorpay webhook secret is not configured.' });
       }
@@ -97,18 +99,30 @@ app.post(
         );
 
         if (paymentId) {
-          await pool.query(
-            `UPDATE contributors
-             SET payment_status = 'Done',
-                 payment_method = 'UPI',
-                 amount = CASE WHEN $1 > 0 THEN $1 ELSE amount END,
-                 gift_date = COALESCE(gift_date, CURRENT_DATE),
-                 razorpay_payment_id = $2,
-                 razorpay_order_id = COALESCE(razorpay_order_id, $3),
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE razorpay_order_id = $3 OR ($4 > 0 AND id = $4)`,
-            [paidRupees, paymentId, orderId || '', contributorId]
-          );
+          const db = await getDb();
+          const filter =
+            contributorId > 0
+              ? { $or: [{ razorpay_order_id: orderId || '' }, { id: contributorId }] }
+              : { razorpay_order_id: orderId || '' };
+          const existing = await db.collection('contributors').findOne(filter);
+          if (existing) {
+            const today = new Date().toISOString().slice(0, 10);
+            await db.collection('contributors').updateOne(
+              { id: existing.id },
+              {
+                $set: {
+                  payment_status: 'Done',
+                  payment_method: 'UPI',
+                  amount: paidRupees > 0 ? paidRupees : existing.amount,
+                  gift_date: existing.gift_date || today,
+                  razorpay_payment_id: paymentId,
+                  razorpay_order_id: existing.razorpay_order_id || orderId || null,
+                  is_false_receipt: false,
+                  updated_at: new Date(),
+                },
+              }
+            );
+          }
         }
       }
 
@@ -128,23 +142,23 @@ app.use('/api', async (_req, _res, next) => {
     await ensureInitialized();
     next();
   } catch (err) {
+    console.error('Database initialization error:', err.message);
     next(err);
   }
 });
 
-// Serve uploaded files from PostgreSQL (with local disk fallback)
+// Serve uploaded files from MongoDB (with local disk fallback)
 app.get('/uploads/:filename', async (req, res) => {
   try {
     await ensureInitialized();
+    const db = await getDb();
     const filename = path.basename(req.params.filename);
-    const dbRes = await pool.query(
-      'SELECT mime_type, data FROM uploaded_files WHERE filename = $1',
-      [filename]
-    );
-    if (dbRes.rowCount > 0) {
-      res.setHeader('Content-Type', dbRes.rows[0].mime_type);
+    const doc = await db.collection('uploaded_files').findOne({ filename });
+    if (doc) {
+      const buf = Buffer.isBuffer(doc.data) ? doc.data : Buffer.from(doc.data.buffer);
+      res.setHeader('Content-Type', doc.mime_type);
       res.setHeader('Cache-Control', 'public, max-age=31536000');
-      return res.send(dbRes.rows[0].data);
+      return res.send(buf);
     }
     const localPath = path.join(UPLOAD_DIR, filename);
     if (fs.existsSync(localPath)) {
@@ -175,6 +189,13 @@ function parseCookies(req) {
   return out;
 }
 
+function safeCompare(a, b) {
+  const bufA = Buffer.from(String(a));
+  const bufB = Buffer.from(String(b));
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 function signSessionToken(expiresAt) {
   const payload = String(expiresAt);
   const sig = crypto
@@ -199,13 +220,6 @@ function getAdminSession(req) {
     .digest('hex');
   if (!safeCompare(sig, expectedSig)) return null;
   return { username: ADMIN_USERNAME, expiresAt };
-}
-
-function safeCompare(a, b) {
-  const bufA = Buffer.from(String(a));
-  const bufB = Buffer.from(String(b));
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 // Admin authentication endpoints
@@ -241,13 +255,14 @@ app.post('/api/admin/logout', (_req, res) => {
 });
 
 async function resolveWeddingId(rawId) {
+  const db = await getDb();
   const parsed = Number(rawId);
   if (Number.isInteger(parsed) && parsed > 0) {
-    const check = await pool.query('SELECT id FROM weddings WHERE id = $1', [parsed]);
-    if (check.rowCount > 0) return parsed;
+    const found = await db.collection('weddings').findOne({ id: parsed });
+    if (found) return parsed;
   }
-  const first = await pool.query('SELECT id FROM weddings ORDER BY id ASC LIMIT 1');
-  return first.rows[0]?.id || null;
+  const first = await db.collection('weddings').find({}).sort({ id: 1 }).limit(1).toArray();
+  return first[0]?.id || null;
 }
 
 function formatWeddingRow(row) {
@@ -271,9 +286,10 @@ function formatWeddingRow(row) {
 }
 
 async function getAppSettings(weddingId) {
+  const db = await getDb();
   const id = await resolveWeddingId(weddingId);
-  const res = await pool.query('SELECT * FROM weddings WHERE id = $1', [id]);
-  if (res.rowCount === 0) {
+  const row = await db.collection('weddings').findOne({ id });
+  if (!row) {
     return {
       id: null,
       wedding_title: "Pradunya's Wedding Gift Collection",
@@ -292,14 +308,39 @@ async function getAppSettings(weddingId) {
       razorpay_enabled: Boolean(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET),
     };
   }
-  return formatWeddingRow(res.rows[0]);
+  return formatWeddingRow(row);
+}
+
+async function saveUploadedFile(file) {
+  const db = await getDb();
+  const ext = path.extname(file.originalname || '').toLowerCase() || '.png';
+  const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
+  await db.collection('uploaded_files').insertOne({
+    filename,
+    mime_type: file.mimetype || 'application/octet-stream',
+    data: new Binary(file.buffer),
+    created_at: new Date(),
+  });
+  return `/uploads/${filename}`;
+}
+
+async function safeRemoveFile(receiptPath) {
+  if (!receiptPath) return;
+  const db = await getDb();
+  const filename = path.basename(receiptPath);
+  await db.collection('uploaded_files').deleteOne({ filename });
+  const fullPath = path.join(UPLOAD_DIR, filename);
+  if (fs.existsSync(fullPath)) {
+    fs.unlinkSync(fullPath);
+  }
 }
 
 // List all weddings
 app.get('/api/weddings', async (_req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM weddings ORDER BY id ASC');
-    res.json({ weddings: result.rows.map(formatWeddingRow) });
+    const db = await getDb();
+    const rows = await db.collection('weddings').find({}).sort({ id: 1 }).toArray();
+    res.json({ weddings: rows.map(formatWeddingRow) });
   } catch (err) {
     console.error('GET /api/weddings error:', err);
     res.status(500).json({ error: 'Failed to load weddings.' });
@@ -313,6 +354,7 @@ app.post('/api/weddings', async (req, res) => {
   }
 
   try {
+    const db = await getDb();
     const {
       title = '',
       payee_name = 'Nilam Jyoti Sharma',
@@ -325,24 +367,57 @@ app.post('/api/weddings', async (req, res) => {
     }
     const cleanPayee = String(payee_name).trim() || 'Nilam Jyoti Sharma';
 
-    const inserted = await pool.query(
-      `INSERT INTO weddings (title, payee_name) VALUES ($1, $2) RETURNING *`,
-      [cleanTitle, cleanPayee]
-    );
-    const newWedding = inserted.rows[0];
+    const newId = await getNextId('weddings');
+    const newWedding = {
+      id: newId,
+      title: cleanTitle,
+      payee_name: cleanPayee,
+      upi_id: '',
+      default_amount: 0,
+      total_budget: 0,
+      last_collection_date: '',
+      custom_qr_path: '',
+      loader_image_path: '',
+      is_closed: false,
+      gift_photo_path: '',
+      gift_receipt_path: '',
+      closing_note: '',
+      closed_at: null,
+      created_at: new Date(),
+    };
+    await db.collection('weddings').insertOne(newWedding);
 
     const sourceId = Number(copy_from_wedding_id);
     if (Number.isInteger(sourceId) && sourceId > 0) {
-      const givers = await pool.query(
-        'SELECT giver_name FROM contributors WHERE wedding_id = $1 ORDER BY id ASC',
-        [sourceId]
-      );
-      for (const g of givers.rows) {
-        await pool.query(
-          `INSERT INTO contributors (wedding_id, giver_name, amount, payment_status)
-           VALUES ($1, $2, 0, 'Pending')`,
-          [newWedding.id, g.giver_name]
-        );
+      const givers = await db
+        .collection('contributors')
+        .find({ wedding_id: sourceId })
+        .sort({ id: 1 })
+        .toArray();
+      if (givers.length > 0) {
+        const now = new Date();
+        const docs = [];
+        for (const g of givers) {
+          const cid = await getNextId('contributors');
+          docs.push({
+            id: cid,
+            wedding_id: newId,
+            giver_name: g.giver_name,
+            giver_name_lower: g.giver_name.trim().toLowerCase(),
+            gift_date: '',
+            amount: 0,
+            payment_method: null,
+            payment_status: 'Pending',
+            is_false_receipt: false,
+            receipt_path: null,
+            receipt_original_name: null,
+            razorpay_order_id: null,
+            razorpay_payment_id: null,
+            created_at: now,
+            updated_at: now,
+          });
+        }
+        await db.collection('contributors').insertMany(docs);
       }
     }
 
@@ -369,18 +444,23 @@ app.post(
     }
 
     try {
+      const db = await getDb();
       const weddingId = Number(req.params.id);
       if (!Number.isInteger(weddingId) || weddingId <= 0) {
         return res.status(400).json({ error: 'Invalid wedding ID.' });
       }
 
-      const existingRes = await pool.query('SELECT * FROM weddings WHERE id = $1', [weddingId]);
-      if (existingRes.rowCount === 0) {
+      const existing = await db.collection('weddings').findOne({ id: weddingId });
+      if (!existing) {
         return res.status(404).json({ error: 'Wedding not found.' });
       }
-      const existing = existingRes.rows[0];
 
-      if (!uploadedPhoto && !uploadedReceipt && !existing.gift_photo_path && !existing.gift_receipt_path) {
+      if (
+        !uploadedPhoto &&
+        !uploadedReceipt &&
+        !existing.gift_photo_path &&
+        !existing.gift_receipt_path
+      ) {
         return res.status(400).json({
           error: 'Please upload a Gift Photo or Gift Buying Receipt to close the collection.',
         });
@@ -401,20 +481,23 @@ app.post(
         : existing.gift_receipt_path || '';
 
       const closingNote = String(req.body?.closing_note ?? existing.closing_note ?? '').trim();
+      const closedAt = existing.closed_at || new Date();
 
-      const updated = await pool.query(
-        `UPDATE weddings
-         SET is_closed = TRUE,
-             gift_photo_path = $1,
-             gift_receipt_path = $2,
-             closing_note = $3,
-             closed_at = COALESCE(closed_at, CURRENT_TIMESTAMP)
-         WHERE id = $4
-         RETURNING *`,
-        [nextPhotoPath, nextReceiptPath, closingNote, weddingId]
+      const updated = await db.collection('weddings').findOneAndUpdate(
+        { id: weddingId },
+        {
+          $set: {
+            is_closed: true,
+            gift_photo_path: nextPhotoPath,
+            gift_receipt_path: nextReceiptPath,
+            closing_note: closingNote,
+            closed_at: closedAt,
+          },
+        },
+        { returnDocument: 'after' }
       );
 
-      res.json({ wedding: formatWeddingRow(updated.rows[0]) });
+      res.json({ wedding: formatWeddingRow(updated) });
     } catch (err) {
       console.error('POST /api/weddings/:id/close error:', err);
       res.status(500).json({ error: 'Failed to close collection.' });
@@ -429,19 +512,21 @@ app.post('/api/weddings/:id/reopen', async (req, res) => {
   }
 
   try {
+    const db = await getDb();
     const weddingId = Number(req.params.id);
     if (!Number.isInteger(weddingId) || weddingId <= 0) {
       return res.status(400).json({ error: 'Invalid wedding ID.' });
     }
 
-    const updated = await pool.query(
-      `UPDATE weddings SET is_closed = FALSE WHERE id = $1 RETURNING *`,
-      [weddingId]
+    const updated = await db.collection('weddings').findOneAndUpdate(
+      { id: weddingId },
+      { $set: { is_closed: false } },
+      { returnDocument: 'after' }
     );
-    if (updated.rowCount === 0) {
+    if (!updated) {
       return res.status(404).json({ error: 'Wedding not found.' });
     }
-    res.json({ wedding: formatWeddingRow(updated.rows[0]) });
+    res.json({ wedding: formatWeddingRow(updated) });
   } catch (err) {
     console.error('POST /api/weddings/:id/reopen error:', err);
     res.status(500).json({ error: 'Failed to reopen collection.' });
@@ -482,6 +567,7 @@ app.put('/api/settings', async (req, res) => {
   }
 
   try {
+    const db = await getDb();
     const weddingId = await resolveWeddingId(req.query.weddingId || req.body?.wedding_id);
     const {
       wedding_title = "Pradunya's Wedding Gift Collection",
@@ -513,43 +599,38 @@ app.put('/api/settings', async (req, res) => {
 
     const cleanDate = String(last_collection_date || '').trim();
 
-    await pool.query(
-      `UPDATE weddings
-       SET title = $1,
-           upi_id = $2,
-           payee_name = $3,
-           default_amount = $4,
-           total_budget = $5,
-           last_collection_date = $6
-       WHERE id = $7`,
-      [cleanTitle, cleanUpi, cleanPayee, numericDefault, numericBudget, cleanDate, weddingId]
+    await db.collection('weddings').updateOne(
+      { id: weddingId },
+      {
+        $set: {
+          title: cleanTitle,
+          upi_id: cleanUpi,
+          payee_name: cleanPayee,
+          default_amount: numericDefault,
+          total_budget: numericBudget,
+          last_collection_date: cleanDate,
+        },
+      }
     );
 
     if (split_budget && numericBudget > 0) {
-      const countRes = await pool.query(
-        'SELECT COUNT(*)::int AS cnt FROM contributors WHERE wedding_id = $1',
-        [weddingId]
-      );
-      const totalPeople = countRes.rows[0].cnt;
+      const totalPeople = await db
+        .collection('contributors')
+        .countDocuments({ wedding_id: weddingId });
       if (totalPeople > 0) {
         const perPerson = Math.ceil(numericBudget / totalPeople);
-        await pool.query(
-          `UPDATE contributors
-           SET amount = $1, updated_at = CURRENT_TIMESTAMP
-           WHERE wedding_id = $2`,
-          [perPerson, weddingId]
+        await db.collection('contributors').updateMany(
+          { wedding_id: weddingId },
+          { $set: { amount: perPerson, updated_at: new Date() } }
         );
-        await pool.query('UPDATE weddings SET default_amount = $1 WHERE id = $2', [
-          perPerson,
-          weddingId,
-        ]);
+        await db
+          .collection('weddings')
+          .updateOne({ id: weddingId }, { $set: { default_amount: perPerson } });
       }
     } else if (apply_to_zero && numericDefault > 0) {
-      await pool.query(
-        `UPDATE contributors
-         SET amount = $1, updated_at = CURRENT_TIMESTAMP
-         WHERE wedding_id = $2 AND payment_status = 'Pending' AND amount = 0`,
-        [numericDefault, weddingId]
+      await db.collection('contributors').updateMany(
+        { wedding_id: weddingId, payment_status: 'Pending', amount: 0 },
+        { $set: { amount: numericDefault, updated_at: new Date() } }
       );
     }
 
@@ -572,6 +653,7 @@ app.post('/api/settings/qr', upload.single('qr'), async (req, res) => {
       return res.status(400).json({ error: 'Please select a QR code image to upload.' });
     }
 
+    const db = await getDb();
     const weddingId = await resolveWeddingId(req.query.weddingId);
     const current = await getAppSettings(weddingId);
     if (current.custom_qr_path) {
@@ -579,10 +661,9 @@ app.post('/api/settings/qr', upload.single('qr'), async (req, res) => {
     }
 
     const qrPath = await saveUploadedFile(req.file);
-    await pool.query('UPDATE weddings SET custom_qr_path = $1 WHERE id = $2', [
-      qrPath,
-      weddingId,
-    ]);
+    await db
+      .collection('weddings')
+      .updateOne({ id: weddingId }, { $set: { custom_qr_path: qrPath } });
 
     res.json({ custom_qr_path: qrPath });
   } catch (err) {
@@ -598,13 +679,16 @@ app.delete('/api/settings/qr', async (req, res) => {
   }
 
   try {
+    const db = await getDb();
     const weddingId = await resolveWeddingId(req.query.weddingId);
     const current = await getAppSettings(weddingId);
     if (current.custom_qr_path) {
       await safeRemoveFile(current.custom_qr_path);
     }
 
-    await pool.query("UPDATE weddings SET custom_qr_path = '' WHERE id = $1", [weddingId]);
+    await db
+      .collection('weddings')
+      .updateOne({ id: weddingId }, { $set: { custom_qr_path: '' } });
     res.json({ custom_qr_path: '' });
   } catch (err) {
     console.error('DELETE /api/settings/qr error:', err);
@@ -627,6 +711,7 @@ app.post('/api/settings/loader', upload.single('loader'), async (req, res) => {
       return res.status(400).json({ error: 'Loader image must be below 500 KB.' });
     }
 
+    const db = await getDb();
     const weddingId = await resolveWeddingId(req.query.weddingId);
     const current = await getAppSettings(weddingId);
     if (current.loader_image_path) {
@@ -634,10 +719,9 @@ app.post('/api/settings/loader', upload.single('loader'), async (req, res) => {
     }
 
     const loaderPath = await saveUploadedFile(req.file);
-    await pool.query('UPDATE weddings SET loader_image_path = $1 WHERE id = $2', [
-      loaderPath,
-      weddingId,
-    ]);
+    await db
+      .collection('weddings')
+      .updateOne({ id: weddingId }, { $set: { loader_image_path: loaderPath } });
 
     res.json({ loader_image_path: loaderPath });
   } catch (err) {
@@ -653,13 +737,16 @@ app.delete('/api/settings/loader', async (req, res) => {
   }
 
   try {
+    const db = await getDb();
     const weddingId = await resolveWeddingId(req.query.weddingId);
     const current = await getAppSettings(weddingId);
     if (current.loader_image_path) {
       await safeRemoveFile(current.loader_image_path);
     }
 
-    await pool.query("UPDATE weddings SET loader_image_path = '' WHERE id = $1", [weddingId]);
+    await db
+      .collection('weddings')
+      .updateOne({ id: weddingId }, { $set: { loader_image_path: '' } });
     res.json({ loader_image_path: '' });
   } catch (err) {
     console.error('DELETE /api/settings/loader error:', err);
@@ -670,16 +757,16 @@ app.delete('/api/settings/loader', async (req, res) => {
 // Generate UPI deep link & QR code for a contributor
 app.get('/api/contributors/:id/pay-info', async (req, res) => {
   try {
+    const db = await getDb();
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       return res.status(400).json({ error: 'Invalid contributor ID.' });
     }
 
-    const contribRes = await pool.query('SELECT * FROM contributors WHERE id = $1', [id]);
-    if (contribRes.rowCount === 0) {
+    const contributor = await db.collection('contributors').findOne({ id });
+    if (!contributor) {
       return res.status(404).json({ error: 'Contributor not found.' });
     }
-    const contributor = contribRes.rows[0];
     const settings = await getAppSettings(contributor.wedding_id);
 
     if (!settings.upi_id && !settings.custom_qr_path && !settings.razorpay_enabled) {
@@ -748,18 +835,16 @@ app.post('/api/payments/razorpay/order', async (req, res) => {
       });
     }
 
+    const db = await getDb();
     const contributorId = Number(req.body?.contributorId);
     if (!Number.isInteger(contributorId) || contributorId <= 0) {
       return res.status(400).json({ error: 'Invalid contributor ID.' });
     }
 
-    const contribRes = await pool.query('SELECT * FROM contributors WHERE id = $1', [
-      contributorId,
-    ]);
-    if (contribRes.rowCount === 0) {
+    const contributor = await db.collection('contributors').findOne({ id: contributorId });
+    if (!contributor) {
       return res.status(404).json({ error: 'Contributor not found.' });
     }
-    const contributor = contribRes.rows[0];
     const settings = await getAppSettings(contributor.wedding_id);
 
     const rowAmount = Number(contributor.amount || 0);
@@ -792,9 +877,9 @@ app.post('/api/payments/razorpay/order', async (req, res) => {
       throw new Error(orderData.error?.description || 'Failed to create Razorpay order.');
     }
 
-    await pool.query(
-      'UPDATE contributors SET razorpay_order_id = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
-      [orderData.id, contributor.id]
+    await db.collection('contributors').updateOne(
+      { id: contributor.id },
+      { $set: { razorpay_order_id: orderData.id, updated_at: new Date() } }
     );
 
     res.json({
@@ -840,49 +925,39 @@ app.post('/api/payments/razorpay/verify', async (req, res) => {
       return res.status(400).json({ error: 'Invalid Razorpay payment signature.' });
     }
 
+    const db = await getDb();
     const id = Number(contributorId || 0);
-    const updated = await pool.query(
-      `UPDATE contributors
-       SET payment_status = 'Done',
-           payment_method = 'UPI',
-           gift_date = COALESCE(gift_date, CURRENT_DATE),
-           razorpay_payment_id = $1,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE razorpay_order_id = $2 OR ($3 > 0 AND id = $3)
-       RETURNING *`,
-      [razorpay_payment_id, razorpay_order_id, id]
-    );
-
-    if (updated.rowCount === 0) {
+    const filter =
+      id > 0
+        ? { $or: [{ razorpay_order_id }, { id }] }
+        : { razorpay_order_id };
+    const existing = await db.collection('contributors').findOne(filter);
+    if (!existing) {
       return res.status(404).json({ error: 'Contributor not found for this order.' });
     }
 
-    res.json({ contributor: formatRow(updated.rows[0]) });
+    const today = new Date().toISOString().slice(0, 10);
+    const updated = await db.collection('contributors').findOneAndUpdate(
+      { id: existing.id },
+      {
+        $set: {
+          payment_status: 'Done',
+          payment_method: 'UPI',
+          gift_date: existing.gift_date || today,
+          razorpay_payment_id,
+          is_false_receipt: false,
+          updated_at: new Date(),
+        },
+      },
+      { returnDocument: 'after' }
+    );
+
+    res.json({ contributor: formatRow(updated) });
   } catch (err) {
     console.error('POST /api/payments/razorpay/verify error:', err);
     res.status(500).json({ error: 'Failed to verify payment.' });
   }
 });
-
-async function saveUploadedFile(file) {
-  const ext = path.extname(file.originalname || '').toLowerCase() || '.png';
-  const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
-  await pool.query(
-    `INSERT INTO uploaded_files (filename, mime_type, data) VALUES ($1, $2, $3)`,
-    [filename, file.mimetype || 'application/octet-stream', file.buffer]
-  );
-  return `/uploads/${filename}`;
-}
-
-async function safeRemoveFile(receiptPath) {
-  if (!receiptPath) return;
-  const filename = path.basename(receiptPath);
-  await pool.query('DELETE FROM uploaded_files WHERE filename = $1', [filename]);
-  const fullPath = path.join(UPLOAD_DIR, filename);
-  if (fs.existsSync(fullPath)) {
-    fs.unlinkSync(fullPath);
-  }
-}
 
 function computeSummary(rows) {
   let totalCollected = 0;
@@ -918,21 +993,30 @@ function computeSummary(rows) {
 
 function formatRow(row) {
   return {
-    ...row,
+    id: row.id,
+    wedding_id: row.wedding_id,
+    giver_name: row.giver_name,
+    gift_date: row.gift_date || '',
     amount: Number(row.amount || 0),
-    gift_date: row.gift_date ? new Date(row.gift_date).toISOString().slice(0, 10) : '',
+    payment_method: row.payment_method || null,
+    payment_status: row.payment_status || 'Pending',
+    is_false_receipt: Boolean(row.is_false_receipt),
+    receipt_path: row.receipt_path || null,
+    receipt_original_name: row.receipt_original_name || null,
   };
 }
 
 // Get all contributors + summary for a wedding
 app.get('/api/contributors', async (req, res) => {
   try {
+    const db = await getDb();
     const weddingId = await resolveWeddingId(req.query.weddingId);
-    const result = await pool.query(
-      'SELECT * FROM contributors WHERE wedding_id = $1 ORDER BY id ASC',
-      [weddingId]
-    );
-    const contributors = result.rows.map(formatRow);
+    const rows = await db
+      .collection('contributors')
+      .find({ wedding_id: weddingId })
+      .sort({ id: 1 })
+      .toArray();
+    const contributors = rows.map(formatRow);
     const summary = computeSummary(contributors);
     res.json({ weddingId, contributors, summary });
   } catch (err) {
@@ -948,6 +1032,7 @@ app.post('/api/contributors', async (req, res) => {
   }
 
   try {
+    const db = await getDb();
     const {
       wedding_id,
       giver_name,
@@ -958,8 +1043,8 @@ app.post('/api/contributors', async (req, res) => {
     } = req.body;
 
     const weddingId = await resolveWeddingId(wedding_id);
-
-    if (!giver_name || !String(giver_name).trim()) {
+    const cleanName = String(giver_name || '').trim();
+    if (!cleanName) {
       return res.status(400).json({ error: 'Giver Name is required.' });
     }
 
@@ -974,25 +1059,39 @@ app.post('/api/contributors', async (req, res) => {
       return res.status(400).json({ error: 'Amount must be a non-negative number.' });
     }
 
+    const dup = await db.collection('contributors').findOne({
+      wedding_id: weddingId,
+      giver_name_lower: cleanName.toLowerCase(),
+    });
+    if (dup) {
+      return res.status(409).json({ error: `${cleanName} is already in the list.` });
+    }
+
     const cleanMethod =
       payment_method && PAYMENT_METHODS.includes(payment_method) ? payment_method : null;
 
-    const result = await pool.query(
-      `INSERT INTO contributors
-        (wedding_id, giver_name, gift_date, amount, payment_method, payment_status)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING *`,
-      [
-        weddingId,
-        String(giver_name).trim(),
-        gift_date || null,
-        numericAmount,
-        cleanMethod,
-        'Pending',
-      ]
-    );
+    const newId = await getNextId('contributors');
+    const now = new Date();
+    const doc = {
+      id: newId,
+      wedding_id: weddingId,
+      giver_name: cleanName,
+      giver_name_lower: cleanName.toLowerCase(),
+      gift_date: gift_date || '',
+      amount: numericAmount,
+      payment_method: cleanMethod,
+      payment_status: 'Pending',
+      is_false_receipt: false,
+      receipt_path: null,
+      receipt_original_name: null,
+      razorpay_order_id: null,
+      razorpay_payment_id: null,
+      created_at: now,
+      updated_at: now,
+    };
 
-    res.status(201).json({ contributor: formatRow(result.rows[0]) });
+    await db.collection('contributors').insertOne(doc);
+    res.status(201).json({ contributor: formatRow(doc) });
   } catch (err) {
     console.error('POST /api/contributors error:', err);
     res.status(500).json({ error: 'Failed to create contributor.' });
@@ -1008,16 +1107,16 @@ app.put('/api/contributors/:id', async (req, res) => {
   }
 
   try {
+    const db = await getDb();
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       return res.status(400).json({ error: 'Invalid contributor ID.' });
     }
 
-    const existingRes = await pool.query('SELECT * FROM contributors WHERE id = $1', [id]);
-    if (existingRes.rowCount === 0) {
+    const existing = await db.collection('contributors').findOne({ id });
+    if (!existing) {
       return res.status(404).json({ error: 'Contributor not found.' });
     }
-    const existing = existingRes.rows[0];
 
     const giver_name =
       req.body.giver_name !== undefined
@@ -1029,9 +1128,7 @@ app.put('/api/contributors/:id', async (req, res) => {
     }
 
     const gift_date =
-      req.body.gift_date !== undefined
-        ? req.body.gift_date || null
-        : existing.gift_date;
+      req.body.gift_date !== undefined ? req.body.gift_date || '' : existing.gift_date;
 
     const amount =
       req.body.amount !== undefined ? Number(req.body.amount || 0) : Number(existing.amount);
@@ -1053,23 +1150,6 @@ app.put('/api/contributors/:id', async (req, res) => {
       return res.status(400).json({ error: 'Invalid payment status.' });
     }
 
-    const isAdmin = Boolean(getAdminSession(req));
-
-    // Non-admin users can only switch payment_method to Cash (which sends to In Review)
-    if (!isAdmin) {
-      const triedProtectedField =
-        req.body.giver_name !== undefined ||
-        req.body.gift_date !== undefined ||
-        req.body.amount !== undefined ||
-        (req.body.payment_status !== undefined && req.body.payment_status !== 'In Review');
-      if (triedProtectedField) {
-        return res.status(403).json({
-          error: 'Admin login is required to edit contributor details or approve status.',
-        });
-      }
-    }
-
-    // When a user selects Cash while Pending, automatically send to In Review for Admin
     if (
       req.body.payment_method === 'Cash' &&
       existing.payment_status === 'Pending' &&
@@ -1078,7 +1158,6 @@ app.put('/api/contributors/:id', async (req, res) => {
       payment_status = 'In Review';
     }
 
-    // If switching away from Cash to UPI/empty without a receipt, revert Done/In Review -> Pending
     if (
       req.body.payment_method !== undefined &&
       payment_method !== 'Cash' &&
@@ -1088,19 +1167,6 @@ app.put('/api/contributors/:id', async (req, res) => {
       payment_status = 'Pending';
     }
 
-    // Marking payment as Done (for Cash or UPI) requires Admin login
-    if (
-      req.body.payment_status !== undefined &&
-      payment_status !== existing.payment_status &&
-      payment_status === 'Done' &&
-      !isAdmin
-    ) {
-      return res.status(403).json({
-        error: 'Admin login is required to approve payment as Done.',
-      });
-    }
-
-    // Non-cash (UPI) payments require a receipt screenshot before marking Done
     if (payment_method !== 'Cash' && payment_status === 'Done' && !existing.receipt_path) {
       return res.status(400).json({
         error: 'Cannot mark UPI payment as Done without uploading a payment receipt screenshot.',
@@ -1110,21 +1176,24 @@ app.put('/api/contributors/:id', async (req, res) => {
     const nextIsFalse =
       payment_status === 'Done' ? false : Boolean(existing.is_false_receipt);
 
-    const updatedRes = await pool.query(
-      `UPDATE contributors
-       SET giver_name = $1,
-           gift_date = $2,
-           amount = $3,
-           payment_method = $4,
-           payment_status = $5,
-           is_false_receipt = $6,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = $7
-       RETURNING *`,
-      [giver_name, gift_date, amount, payment_method, payment_status, nextIsFalse, id]
+    const updated = await db.collection('contributors').findOneAndUpdate(
+      { id },
+      {
+        $set: {
+          giver_name,
+          giver_name_lower: giver_name.toLowerCase(),
+          gift_date,
+          amount,
+          payment_method,
+          payment_status,
+          is_false_receipt: nextIsFalse,
+          updated_at: new Date(),
+        },
+      },
+      { returnDocument: 'after' }
     );
 
-    res.json({ contributor: formatRow(updatedRes.rows[0]) });
+    res.json({ contributor: formatRow(updated) });
   } catch (err) {
     console.error('PUT /api/contributors/:id error:', err);
     res.status(500).json({ error: 'Failed to update contributor.' });
@@ -1138,6 +1207,7 @@ app.post('/api/contributors/:id/receipt', upload.single('receipt'), async (req, 
   }
 
   try {
+    const db = await getDb();
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       return res.status(400).json({ error: 'Invalid contributor ID.' });
@@ -1147,12 +1217,11 @@ app.post('/api/contributors/:id/receipt', upload.single('receipt'), async (req, 
       return res.status(400).json({ error: 'Please select a payment screenshot file to upload.' });
     }
 
-    const existingRes = await pool.query('SELECT * FROM contributors WHERE id = $1', [id]);
-    if (existingRes.rowCount === 0) {
+    const existing = await db.collection('contributors').findOne({ id });
+    if (!existing) {
       return res.status(404).json({ error: 'Contributor not found.' });
     }
 
-    const existing = existingRes.rows[0];
     if (existing.receipt_path) {
       await safeRemoveFile(existing.receipt_path);
     }
@@ -1160,22 +1229,26 @@ app.post('/api/contributors/:id/receipt', upload.single('receipt'), async (req, 
     const settings = await getAppSettings(existing.wedding_id);
     const defaultAmt = Number(settings.default_amount || 0);
     const receiptUrlPath = await saveUploadedFile(req.file);
-    const updatedRes = await pool.query(
-      `UPDATE contributors
-       SET receipt_path = $1,
-           receipt_original_name = $2,
-           payment_status = 'In Review',
-           is_false_receipt = FALSE,
-           payment_method = COALESCE(payment_method, 'UPI'),
-           gift_date = COALESCE(gift_date, CURRENT_DATE),
-           amount = CASE WHEN amount = 0 AND $4 > 0 THEN $4 ELSE amount END,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = $3
-       RETURNING *`,
-      [receiptUrlPath, req.file.originalname, id, defaultAmt]
+    const today = new Date().toISOString().slice(0, 10);
+
+    const updated = await db.collection('contributors').findOneAndUpdate(
+      { id },
+      {
+        $set: {
+          receipt_path: receiptUrlPath,
+          receipt_original_name: req.file.originalname,
+          payment_status: 'In Review',
+          is_false_receipt: false,
+          payment_method: existing.payment_method || 'UPI',
+          gift_date: existing.gift_date || today,
+          amount: Number(existing.amount || 0) === 0 && defaultAmt > 0 ? defaultAmt : existing.amount,
+          updated_at: new Date(),
+        },
+      },
+      { returnDocument: 'after' }
     );
 
-    res.json({ contributor: formatRow(updatedRes.rows[0]) });
+    res.json({ contributor: formatRow(updated) });
   } catch (err) {
     console.error('POST /api/contributors/:id/receipt error:', err);
     res.status(500).json({ error: 'Failed to upload receipt.' });
@@ -1189,27 +1262,31 @@ app.post('/api/contributors/:id/flag-false', async (req, res) => {
   }
 
   try {
+    const db = await getDb();
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       return res.status(400).json({ error: 'Invalid contributor ID.' });
     }
 
-    const isFalse = req.body?.is_false !== undefined ? Boolean(req.body.is_false) : true;
-    const updatedRes = await pool.query(
-      `UPDATE contributors
-       SET is_false_receipt = $1,
-           payment_status = CASE WHEN $1 = TRUE THEN 'Pending' ELSE payment_status END,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = $2
-       RETURNING *`,
-      [isFalse, id]
-    );
-
-    if (updatedRes.rowCount === 0) {
+    const existing = await db.collection('contributors').findOne({ id });
+    if (!existing) {
       return res.status(404).json({ error: 'Contributor not found.' });
     }
 
-    res.json({ contributor: formatRow(updatedRes.rows[0]) });
+    const isFalse = req.body?.is_false !== undefined ? Boolean(req.body.is_false) : true;
+    const updated = await db.collection('contributors').findOneAndUpdate(
+      { id },
+      {
+        $set: {
+          is_false_receipt: isFalse,
+          payment_status: isFalse ? 'Pending' : existing.payment_status,
+          updated_at: new Date(),
+        },
+      },
+      { returnDocument: 'after' }
+    );
+
+    res.json({ contributor: formatRow(updated) });
   } catch (err) {
     console.error('POST /api/contributors/:id/flag-false error:', err);
     res.status(500).json({ error: 'Failed to update false receipt flag.' });
@@ -1223,33 +1300,35 @@ app.delete('/api/contributors/:id/receipt', async (req, res) => {
   }
 
   try {
+    const db = await getDb();
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       return res.status(400).json({ error: 'Invalid contributor ID.' });
     }
 
-    const existingRes = await pool.query('SELECT * FROM contributors WHERE id = $1', [id]);
-    if (existingRes.rowCount === 0) {
+    const existing = await db.collection('contributors').findOne({ id });
+    if (!existing) {
       return res.status(404).json({ error: 'Contributor not found.' });
     }
 
-    const existing = existingRes.rows[0];
     if (existing.receipt_path) {
       await safeRemoveFile(existing.receipt_path);
     }
 
-    const updatedRes = await pool.query(
-      `UPDATE contributors
-       SET receipt_path = NULL,
-           receipt_original_name = NULL,
-           payment_status = CASE WHEN payment_method = 'Cash' THEN payment_status ELSE 'Pending' END,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = $1
-       RETURNING *`,
-      [id]
+    const updated = await db.collection('contributors').findOneAndUpdate(
+      { id },
+      {
+        $set: {
+          receipt_path: null,
+          receipt_original_name: null,
+          payment_status: existing.payment_method === 'Cash' ? existing.payment_status : 'Pending',
+          updated_at: new Date(),
+        },
+      },
+      { returnDocument: 'after' }
     );
 
-    res.json({ contributor: formatRow(updatedRes.rows[0]) });
+    res.json({ contributor: formatRow(updated) });
   } catch (err) {
     console.error('DELETE /api/contributors/:id/receipt error:', err);
     res.status(500).json({ error: 'Failed to remove receipt.' });
@@ -1270,7 +1349,7 @@ app.use((err, _req, res, _next) => {
     return res.status(400).json({ error: err.message });
   }
   if (err) {
-    return res.status(400).json({ error: err.message || 'Unexpected error.' });
+    return res.status(500).json({ error: err.message || 'Unexpected error.' });
   }
 });
 
@@ -1290,7 +1369,7 @@ if (require.main === module) {
       });
     })
     .catch((err) => {
-      console.error('Failed to initialize PostgreSQL database:', err.message);
+      console.error('Failed to initialize MongoDB:', err.message);
       process.exit(1);
     });
 }
