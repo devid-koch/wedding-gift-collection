@@ -736,7 +736,9 @@ el.hiddenReceiptInput.addEventListener('change', async (e) => {
 
   showLoader('Verifying Payment Receipt...');
   try {
-    await verifyReceiptIsPaymentScreenshot(file);
+    if (!currentSettings?.ai_verify_enabled) {
+      await verifyReceiptIsPaymentScreenshot(file);
+    }
 
     el.loaderText.textContent = 'Uploading Payment Receipt...';
     const formData = new FormData();

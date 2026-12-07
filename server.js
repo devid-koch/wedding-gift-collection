@@ -26,6 +26,7 @@ const SESSION_SECRET =
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || '';
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || '';
 const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || '';
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const ALLOWED_MIME_TYPES = new Set([
   'image/png',
@@ -282,6 +283,7 @@ function formatWeddingRow(row) {
     closing_note: row.closing_note || '',
     closed_at: row.closed_at || null,
     razorpay_enabled: Boolean(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET),
+    ai_verify_enabled: Boolean(GEMINI_API_KEY),
   };
 }
 
@@ -306,6 +308,7 @@ async function getAppSettings(weddingId) {
       closing_note: '',
       closed_at: null,
       razorpay_enabled: Boolean(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET),
+      ai_verify_enabled: Boolean(GEMINI_API_KEY),
     };
   }
   return formatWeddingRow(row);
@@ -1200,6 +1203,63 @@ app.put('/api/contributors/:id', async (req, res) => {
   }
 });
 
+async function verifyReceiptWithAI(file) {
+  if (!GEMINI_API_KEY || !file || !String(file.mimetype || '').startsWith('image/')) {
+    return { verified: true, skipped: true };
+  }
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+    GEMINI_API_KEY
+  )}`;
+
+  const payload = {
+    contents: [
+      {
+        parts: [
+          {
+            text: 'Look at this image. Is it a genuine payment receipt or UPI/bank transaction screenshot (for example Google Pay, PhonePe, Paytm, BHIM, bank transfer, or payment confirmation)? Reply strictly in JSON: {"is_receipt": true or false, "reason": "brief reason"}.',
+          },
+          {
+            inline_data: {
+              mime_type: file.mimetype,
+              data: file.buffer.toString('base64'),
+            },
+          },
+        ],
+      },
+    ],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      temperature: 0,
+    },
+  };
+
+  const resp = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text();
+    throw new Error(`AI verification error: ${resp.status} ${errText}`);
+  }
+
+  const data = await resp.json();
+  const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+  let parsed = {};
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    parsed = {};
+  }
+
+  if (parsed.is_receipt !== true) {
+    return { verified: false, reason: parsed.reason || 'Not a payment receipt' };
+  }
+  return { verified: true, skipped: false };
+}
+
 // Upload payment receipt screenshot (open to users for Pending/In Review; Done requires Admin)
 app.post('/api/contributors/:id/receipt', upload.single('receipt'), async (req, res) => {
   try {
@@ -1221,6 +1281,13 @@ app.post('/api/contributors/:id/receipt', upload.single('receipt'), async (req, 
     if (existing.payment_status === 'Done' && !getAdminSession(req)) {
       return res.status(403).json({
         error: 'Payment is already verified. Only Admin can replace this receipt.',
+      });
+    }
+
+    const aiCheck = await verifyReceiptWithAI(req.file);
+    if (!aiCheck.verified) {
+      return res.status(400).json({
+        error: 'Invalid photo! Please upload a valid payment receipt screenshot.',
       });
     }
 
