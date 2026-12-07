@@ -6,6 +6,60 @@ let searchQuery = '';
 let pendingUploadId = null;
 let isAdmin = false;
 let adminUsername = null;
+let adminPollTimer = null;
+let lastKnownReceipts = new Map();
+let justUploadedReceiptPaths = new Set();
+let audioUnlocked = false;
+const adminNotificationAudio = new Audio('/sounds/poisa-ahil.mp3');
+const userUploadAudio = new Audio('/sounds/thank-you.mp3');
+
+function unlockSingleAudio(audioEl) {
+  try {
+    audioEl.muted = true;
+    const p = audioEl.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        audioEl.pause();
+        audioEl.currentTime = 0;
+        audioEl.muted = false;
+      }).catch(() => {
+        audioEl.muted = false;
+      });
+    }
+  } catch {
+    audioEl.muted = false;
+  }
+}
+
+function unlockNotificationAudio() {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  unlockSingleAudio(adminNotificationAudio);
+  unlockSingleAudio(userUploadAudio);
+}
+
+function playAudioElement(audioEl) {
+  try {
+    audioEl.muted = false;
+    audioEl.currentTime = 0;
+    const p = audioEl.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {});
+    }
+  } catch {
+    // ignore audio playback errors
+  }
+}
+
+function playAdminNotificationSound() {
+  playAudioElement(adminNotificationAudio);
+}
+
+function playUserUploadSound() {
+  playAudioElement(userUploadAudio);
+}
+
+document.addEventListener('pointerdown', unlockNotificationAudio, { once: true });
 
 const el = {
   weddingLoader: document.getElementById('weddingLoader'),
@@ -313,6 +367,60 @@ function updateAdminUI() {
   }
 }
 
+function snapshotReceipts(list) {
+  const map = new Map();
+  for (const r of list || []) {
+    map.set(r.id, r.receipt_path || '');
+  }
+  return map;
+}
+
+function startLiveUploadPolling() {
+  if (adminPollTimer) clearInterval(adminPollTimer);
+  if (allContributors.length > 0 && lastKnownReceipts.size === 0) {
+    lastKnownReceipts = snapshotReceipts(allContributors);
+  }
+  adminPollTimer = setInterval(async () => {
+    try {
+      const q = currentWeddingId ? `?weddingId=${currentWeddingId}` : '';
+      const res = await fetch(`/api/contributors${q}`);
+      const data = await res.json();
+      if (!res.ok) return;
+
+      const incoming = data.contributors || [];
+      if (lastKnownReceipts.size > 0) {
+        const newlyUploaded = incoming.filter((r) => {
+          const prev = lastKnownReceipts.get(r.id) || '';
+          return (
+            r.receipt_path &&
+            r.receipt_path !== prev &&
+            !justUploadedReceiptPaths.has(r.receipt_path)
+          );
+        });
+        if (newlyUploaded.length > 0) {
+          if (isAdmin) {
+            playAdminNotificationSound();
+          } else {
+            playUserUploadSound();
+          }
+          const names = newlyUploaded.map((r) => r.giver_name).join(', ');
+          showToast(`New payment screenshot uploaded by ${names}!`, 'success');
+        }
+      }
+
+      justUploadedReceiptPaths.clear();
+      lastKnownReceipts = snapshotReceipts(incoming);
+      allContributors = incoming;
+      renderSummary(data.summary);
+      renderFilterCounts();
+      renderFalseReceiptsCard();
+      renderTable();
+    } catch {
+      // ignore transient polling errors
+    }
+  }, 10000);
+}
+
 async function fetchContributors() {
   try {
     const q = currentWeddingId ? `?weddingId=${currentWeddingId}` : '';
@@ -324,6 +432,7 @@ async function fetchContributors() {
       currentWeddingId = data.weddingId;
     }
     allContributors = data.contributors;
+    lastKnownReceipts = snapshotReceipts(allContributors);
     renderSummary(data.summary);
     renderFilterCounts();
     renderFalseReceiptsCard();
@@ -633,6 +742,7 @@ window.updateField = async function (id, field, value) {
 };
 
 window.triggerUpload = function (id) {
+  unlockNotificationAudio();
   pendingUploadId = id;
   el.hiddenReceiptInput.value = '';
   el.hiddenReceiptInput.click();
@@ -655,7 +765,11 @@ el.hiddenReceiptInput.addEventListener('change', async (e) => {
     if (!res.ok) {
       throw new Error(data.error || 'Receipt upload failed');
     }
+    if (data?.contributor?.receipt_path) {
+      justUploadedReceiptPaths.add(data.contributor.receipt_path);
+    }
     showToast('Payment screenshot verified & uploaded! Sent to In Review.', 'success');
+    playUserUploadSound();
     await fetchContributors();
   } catch (err) {
     showToast(err.message, 'error');
@@ -802,6 +916,7 @@ el.adminLoginModal.querySelector('.modal-backdrop').addEventListener('click', cl
 
 el.adminLoginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+  unlockNotificationAudio();
   const username = document.getElementById('adminUsername').value.trim();
   const password = document.getElementById('adminPassword').value;
 
@@ -1291,4 +1406,5 @@ Promise.all([
   if (isAdminRoute && !isAdmin) {
     openAdminModal();
   }
+  startLiveUploadPolling();
 });
