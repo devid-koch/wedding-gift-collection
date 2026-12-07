@@ -1200,12 +1200,8 @@ app.put('/api/contributors/:id', async (req, res) => {
   }
 });
 
-// Upload payment receipt screenshot (Admin only)
+// Upload payment receipt screenshot (open to users for Pending/In Review; Done requires Admin)
 app.post('/api/contributors/:id/receipt', upload.single('receipt'), async (req, res) => {
-  if (!getAdminSession(req)) {
-    return res.status(403).json({ error: 'Admin login is required to upload a receipt.' });
-  }
-
   try {
     const db = await getDb();
     const id = Number(req.params.id);
@@ -1220,6 +1216,12 @@ app.post('/api/contributors/:id/receipt', upload.single('receipt'), async (req, 
     const existing = await db.collection('contributors').findOne({ id });
     if (!existing) {
       return res.status(404).json({ error: 'Contributor not found.' });
+    }
+
+    if (existing.payment_status === 'Done' && !getAdminSession(req)) {
+      return res.status(403).json({
+        error: 'Payment is already verified. Only Admin can replace this receipt.',
+      });
     }
 
     if (existing.receipt_path) {
