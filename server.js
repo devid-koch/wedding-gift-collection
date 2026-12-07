@@ -1049,6 +1049,20 @@ app.put('/api/contributors/:id', async (req, res) => {
 
     const isAdmin = Boolean(getAdminSession(req));
 
+    // Non-admin users can only switch payment_method to Cash (which sends to In Review)
+    if (!isAdmin) {
+      const triedProtectedField =
+        req.body.giver_name !== undefined ||
+        req.body.gift_date !== undefined ||
+        req.body.amount !== undefined ||
+        (req.body.payment_status !== undefined && req.body.payment_status !== 'In Review');
+      if (triedProtectedField) {
+        return res.status(403).json({
+          error: 'Admin login is required to edit contributor details or approve status.',
+        });
+      }
+    }
+
     // When a user selects Cash while Pending, automatically send to In Review for Admin
     if (
       req.body.payment_method === 'Cash' &&
@@ -1189,8 +1203,12 @@ app.post('/api/contributors/:id/flag-false', async (req, res) => {
   }
 });
 
-// Remove payment receipt (also reverts payment_status to Pending)
+// Remove payment receipt (Admin only, also reverts payment_status to Pending)
 app.delete('/api/contributors/:id/receipt', async (req, res) => {
+  if (!getAdminSession(req)) {
+    return res.status(403).json({ error: 'Admin login is required to remove a receipt.' });
+  }
+
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {

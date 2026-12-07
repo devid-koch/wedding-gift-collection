@@ -532,10 +532,20 @@ function renderTable() {
                 ? `<button class="btn btn-secondary btn-sm" onclick="previewReceipt(${row.id})">View PDF</button>`
                 : `<img class="receipt-thumb" src="${escapeHtml(row.receipt_path)}" alt="Receipt" onclick="previewReceipt(${row.id})" title="Click to preview" />`
             }
-            <button class="btn btn-secondary btn-sm" onclick="triggerUpload(${row.id})">Replace</button>
-            <button class="btn btn-danger btn-sm" onclick="removeReceipt(${row.id})" title="Remove receipt">✕</button>
+            ${
+              isAdmin || row.payment_status !== 'Done'
+                ? `<button class="btn btn-secondary btn-sm" onclick="triggerUpload(${row.id})">Replace</button>`
+                : ''
+            }
+            ${
+              isAdmin
+                ? `<button class="btn btn-danger btn-sm" onclick="removeReceipt(${row.id})" title="Remove receipt">✕</button>`
+                : ''
+            }
           </div>
         `
+        : row.payment_status === 'Done'
+        ? `<span style="color:#15803d;font-weight:600;font-size:0.8rem;">Verified</span>`
         : `
           <div class="receipt-cell">
             <span class="no-receipt-badge">No Receipt</span>
@@ -550,44 +560,40 @@ function renderTable() {
           ? 'status-review'
           : 'status-pending';
 
-      return `
-        <tr class="${rowClass}" data-id="${row.id}">
-          <td data-label="#">${idx + 1}</td>
-          <td data-label="Giver" class="giver-name">
-            ${escapeHtml(row.giver_name)}
-            ${row.is_false_receipt ? '<span class="false-row-badge">False Screenshot</span>' : ''}
-          </td>
-          <td data-label="Date">
-            <input
+      const dateCellHtml = isAdmin
+        ? `<input
               type="date"
               class="cell-input date-input"
               value="${escapeHtml(row.gift_date || todayStr)}"
               onchange="updateField(${row.id}, 'gift_date', this.value)"
-            />
-          </td>
-          <td data-label="Amount (₹)">
-            <input
+            />`
+        : `<span>${escapeHtml(row.gift_date || '—')}</span>`;
+
+      const amountCellHtml = isAdmin
+        ? `<input
               type="number"
               min="0"
               step="1"
               class="cell-input amount-input"
               value="${Number(row.amount || 0)}"
               onchange="updateField(${row.id}, 'amount', this.value)"
-            />
-          </td>
-          <td data-label="Method">
-            <select
+            />`
+        : `<strong>${formatINR(row.amount)}</strong>`;
+
+      const methodCellHtml =
+        isAdmin || row.payment_status !== 'Done'
+          ? `<select
               class="cell-select method-select"
               onchange="updateField(${row.id}, 'payment_method', this.value)"
             >
               <option value="" ${!row.payment_method ? 'selected' : ''}>— Select —</option>
               <option value="UPI" ${row.payment_method === 'UPI' ? 'selected' : ''}>UPI</option>
               <option value="Cash" ${row.payment_method === 'Cash' ? 'selected' : ''}>Cash</option>
-            </select>
-          </td>
-          <td data-label="Receipt">${receiptHtml}</td>
-          <td data-label="Status">
-            <select
+            </select>`
+          : `<span>${escapeHtml(row.payment_method || '—')}</span>`;
+
+      const statusCellHtml = isAdmin
+        ? `<select
               class="cell-select status-select ${payStatusClass}"
               onchange="handlePaymentStatusChange(${row.id}, this)"
             >
@@ -596,19 +602,29 @@ function renderTable() {
               <option value="Done" ${row.payment_status === 'Done' ? 'selected' : ''}>Done</option>
             </select>
             ${
-              (row.payment_method === 'Cash' || row.payment_status === 'In Review') && !isAdmin
-                ? '<span class="admin-lock-note">Admin review required</span>'
-                : ''
-            }
-            ${
-              isAdmin && row.payment_status === 'In Review'
+              row.payment_status === 'In Review'
                 ? `<div style="display:flex; gap:4px; margin-top:4px;">
                      <button class="btn btn-primary btn-sm" onclick="approveReview(${row.id})">✓ Approve</button>
                      <button class="btn btn-danger btn-sm" onclick="flagFalseReceipt(${row.id}, true)">✕ False</button>
                    </div>`
                 : ''
-            }
+            }`
+        : `<span class="cell-select status-select ${payStatusClass}" style="display:inline-block;">${escapeHtml(
+            row.payment_status
+          )}</span>`;
+
+      return `
+        <tr class="${rowClass}" data-id="${row.id}">
+          <td data-label="#">${idx + 1}</td>
+          <td data-label="Giver" class="giver-name">
+            ${escapeHtml(row.giver_name)}
+            ${row.is_false_receipt ? '<span class="false-row-badge">False Screenshot</span>' : ''}
           </td>
+          <td data-label="Date">${dateCellHtml}</td>
+          <td data-label="Amount (₹)">${amountCellHtml}</td>
+          <td data-label="Method">${methodCellHtml}</td>
+          <td data-label="Receipt">${receiptHtml}</td>
+          <td data-label="Status">${statusCellHtml}</td>
         </tr>
       `;
     })
