@@ -1107,6 +1107,9 @@ app.put('/api/contributors/:id', async (req, res) => {
       });
     }
 
+    const nextIsFalse =
+      payment_status === 'Done' ? false : Boolean(existing.is_false_receipt);
+
     const updatedRes = await pool.query(
       `UPDATE contributors
        SET giver_name = $1,
@@ -1114,11 +1117,11 @@ app.put('/api/contributors/:id', async (req, res) => {
            amount = $3,
            payment_method = $4,
            payment_status = $5,
-           is_false_receipt = CASE WHEN $5 = 'Done' THEN FALSE ELSE is_false_receipt END,
+           is_false_receipt = $6,
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $6
+       WHERE id = $7
        RETURNING *`,
-      [giver_name, gift_date, amount, payment_method, payment_status, id]
+      [giver_name, gift_date, amount, payment_method, payment_status, nextIsFalse, id]
     );
 
     res.json({ contributor: formatRow(updatedRes.rows[0]) });
