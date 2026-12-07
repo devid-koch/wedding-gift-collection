@@ -638,15 +638,44 @@ window.triggerUpload = function (id) {
   el.hiddenReceiptInput.click();
 };
 
+async function verifyReceiptContainsAmount(file, expectedAmount) {
+  if (!file || !file.type.startsWith('image/') || typeof Tesseract === 'undefined') {
+    return true;
+  }
+  const result = await Tesseract.recognize(file, 'eng');
+  const rawText = (result?.data?.text || '').replace(/,/g, ' ');
+  const target = String(Math.round(Number(expectedAmount || 320)));
+  const regex = new RegExp(`(?:^|\\D)${target}(?:\\.00)?(?:\\D|$)`);
+  if (!regex.test(rawText)) {
+    throw new Error(
+      `Could not detect ₹${target} in this photo. Please upload a valid payment screenshot!`
+    );
+  }
+  return true;
+}
+
 el.hiddenReceiptInput.addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file || !pendingUploadId) return;
 
-  const formData = new FormData();
-  formData.append('receipt', file);
+  const row = allContributors.find((c) => c.id === pendingUploadId);
+  const expectedAmount =
+    Number(row?.amount || 0) > 0
+      ? Number(row.amount)
+      : Number(currentSettings?.default_amount || 0) > 0
+      ? Number(currentSettings.default_amount)
+      : 320;
 
-  showLoader('Uploading Payment Receipt...');
+  showLoader(`Scanning Receipt for ₹${expectedAmount}...`);
   try {
+    if (!isAdmin) {
+      await verifyReceiptContainsAmount(file, expectedAmount);
+    }
+
+    el.loaderText.textContent = 'Uploading Payment Receipt...';
+    const formData = new FormData();
+    formData.append('receipt', file);
+
     const res = await fetch(`/api/contributors/${pendingUploadId}/receipt`, {
       method: 'POST',
       body: formData,
@@ -655,10 +684,13 @@ el.hiddenReceiptInput.addEventListener('change', async (e) => {
     if (!res.ok) {
       throw new Error(data.error || 'Receipt upload failed');
     }
-    showToast('Payment screenshot uploaded! Sent to In Review for Admin approval.', 'success');
+    showToast('Payment screenshot verified & uploaded! Sent to In Review.', 'success');
     await fetchContributors();
   } catch (err) {
     showToast(err.message, 'error');
+    if (err.message.includes('Please upload a valid payment screenshot')) {
+      alert(err.message);
+    }
   } finally {
     hideLoader();
     pendingUploadId = null;
