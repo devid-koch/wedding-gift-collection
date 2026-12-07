@@ -15,6 +15,7 @@ const userUploadAudio = new Audio('/sounds/thank-you.mp3');
 
 function unlockSingleAudio(audioEl) {
   try {
+    audioEl.volume = 0;
     audioEl.muted = true;
     const p = audioEl.play();
     if (p && typeof p.then === 'function') {
@@ -22,25 +23,30 @@ function unlockSingleAudio(audioEl) {
         audioEl.pause();
         audioEl.currentTime = 0;
         audioEl.muted = false;
+        audioEl.volume = 1;
       }).catch(() => {
         audioEl.muted = false;
+        audioEl.volume = 1;
       });
     }
   } catch {
     audioEl.muted = false;
+    audioEl.volume = 1;
   }
 }
 
 function unlockNotificationAudio() {
   if (audioUnlocked) return;
   audioUnlocked = true;
-  unlockSingleAudio(adminNotificationAudio);
-  unlockSingleAudio(userUploadAudio);
+  if (isAdmin) {
+    unlockSingleAudio(adminNotificationAudio);
+  }
 }
 
 function playAudioElement(audioEl) {
   try {
     audioEl.muted = false;
+    audioEl.volume = 1;
     audioEl.currentTime = 0;
     const p = audioEl.play();
     if (p && typeof p.catch === 'function') {
