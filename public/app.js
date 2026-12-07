@@ -638,110 +638,12 @@ window.triggerUpload = function (id) {
   el.hiddenReceiptInput.click();
 };
 
-async function preprocessImageForOcr(file) {
-  const img = await new Promise((resolve, reject) => {
-    const image = new Image();
-    const url = URL.createObjectURL(file);
-    image.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(image);
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('Invalid image file.'));
-    };
-    image.src = url;
-  });
-
-  const minW = 900;
-  const maxW = 1200;
-  let { width, height } = img;
-  if (width < minW) {
-    const scale = Math.min(2.5, minW / width);
-    width = Math.round(width * scale);
-    height = Math.round(height * scale);
-  } else if (width > maxW) {
-    height = Math.round((height * maxW) / width);
-    width = maxW;
-  }
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(img, 0, 0, width, height);
-
-  const imgData = ctx.getImageData(0, 0, width, height);
-  const d = imgData.data;
-
-  // Detect dark-mode screenshot (average luminance < 115)
-  let totalLum = 0;
-  for (let i = 0; i < d.length; i += 16) {
-    totalLum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-  }
-  const avgLum = totalLum / (d.length / 16);
-  const isDark = avgLum < 115;
-
-  // Convert to high-contrast black-on-white grayscale for Tesseract
-  for (let i = 0; i < d.length; i += 4) {
-    let gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-    if (isDark) gray = 255 - gray;
-    // Boost contrast
-    gray = Math.min(255, Math.max(0, (gray - 128) * 1.6 + 128));
-    d[i] = d[i + 1] = d[i + 2] = gray;
-  }
-  ctx.putImageData(imgData, 0, 0);
-  return canvas;
-}
-
-async function verifyReceiptIsPaymentScreenshot(file) {
-  if (!file || !file.type.startsWith('image/')) {
-    return true;
-  }
-  if (typeof Tesseract === 'undefined') {
-    throw new Error('Receipt scanner is still loading. Please wait a moment and try again.');
-  }
-
-  const paymentKeywords = [
-    'paid', 'payment', 'upi', 'transaction', 'completed', 'success',
-    'successful', 'debited', 'utr', 'ref', 'gpay', 'google', 'pay',
-    'phonepe', 'paytm', 'bhim', 'bank', 'rs', 'inr', 'sent', 'transfer',
-    'amount', 'received', 'credited', 'order', '₹',
-  ];
-
-  const checkText = (text) => {
-    const lower = String(text || '').toLowerCase();
-    return paymentKeywords.some((kw) => lower.includes(kw));
-  };
-
-  // Pass 1: Preprocessed upscaled high-contrast (handles small & dark-mode receipts)
-  const processedCanvas = await preprocessImageForOcr(file);
-  const res1 = await Tesseract.recognize(processedCanvas, 'eng');
-  if (checkText(res1?.data?.text)) {
-    return true;
-  }
-
-  // Pass 2: Fallback on original image
-  const res2 = await Tesseract.recognize(file, 'eng');
-  if (checkText(res2?.data?.text)) {
-    return true;
-  }
-
-  throw new Error('Invalid photo! Please upload a valid payment receipt screenshot.');
-}
-
 el.hiddenReceiptInput.addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file || !pendingUploadId) return;
 
-  showLoader('Verifying Payment Receipt...');
+  showLoader('Verifying & Uploading Payment Receipt...');
   try {
-    const verifyMode = currentSettings?.receipt_verify_mode || 'ocr';
-    if (verifyMode === 'ocr') {
-      await verifyReceiptIsPaymentScreenshot(file);
-    }
-
-    el.loaderText.textContent = 'Uploading Payment Receipt...';
     const formData = new FormData();
     formData.append('receipt', file);
 

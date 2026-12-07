@@ -6,6 +6,7 @@ const express = require('express');
 const multer = require('multer');
 const QRCode = require('qrcode');
 const { Binary } = require('mongodb');
+const { createWorker } = require('tesseract.js');
 require('dotenv').config();
 
 const { getDb, getNextId, initDb } = require('./db');
@@ -1210,13 +1211,32 @@ app.put('/api/contributors/:id', async (req, res) => {
   }
 });
 
+async function verifyReceiptWithNodeOCR(file) {
+  if (!file || !String(file.mimetype || '').startsWith('image/')) {
+    return { verified: true, skipped: true };
+  }
+
+  const worker = await createWorker('eng', 1, {
+    cachePath: os.tmpdir(),
+  });
+  try {
+    const result = await worker.recognize(file.buffer);
+    const lower = String(result?.data?.text || '').toLowerCase();
+    const paymentKeywords = [
+      'paid', 'payment', 'upi', 'transaction', 'completed', 'success',
+      'successful', 'debited', 'utr', 'ref', 'gpay', 'google', 'pay',
+      'phonepe', 'paytm', 'bhim', 'bank', 'rs', 'inr', 'sent', 'transfer',
+      'amount', 'received', 'credited', 'order', '₹',
+    ];
+    const isReceipt = paymentKeywords.some((kw) => lower.includes(kw));
+    return { verified: isReceipt, skipped: false };
+  } finally {
+    await worker.terminate();
+  }
+}
+
 async function verifyReceiptWithAI(file) {
-  if (
-    RECEIPT_VERIFY_MODE !== 'gemini' ||
-    !GEMINI_API_KEY ||
-    !file ||
-    !String(file.mimetype || '').startsWith('image/')
-  ) {
+  if (!GEMINI_API_KEY || !file || !String(file.mimetype || '').startsWith('image/')) {
     return { verified: true, skipped: true };
   }
 
@@ -1296,11 +1316,23 @@ app.post('/api/contributors/:id/receipt', upload.single('receipt'), async (req, 
       });
     }
 
-    const aiCheck = await verifyReceiptWithAI(req.file);
-    if (!aiCheck.verified) {
-      return res.status(400).json({
-        error: 'Invalid photo! Please upload a valid payment receipt screenshot.',
-      });
+    const effectiveMode =
+      RECEIPT_VERIFY_MODE === 'gemini' && !GEMINI_API_KEY ? 'ocr' : RECEIPT_VERIFY_MODE;
+
+    if (effectiveMode === 'gemini') {
+      const aiCheck = await verifyReceiptWithAI(req.file);
+      if (!aiCheck.verified) {
+        return res.status(400).json({
+          error: 'Invalid photo! Please upload a valid payment receipt screenshot.',
+        });
+      }
+    } else if (effectiveMode === 'ocr') {
+      const ocrCheck = await verifyReceiptWithNodeOCR(req.file);
+      if (!ocrCheck.verified) {
+        return res.status(400).json({
+          error: 'Invalid photo! Please upload a valid payment receipt screenshot.',
+        });
+      }
     }
 
     if (existing.receipt_path) {
