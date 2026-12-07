@@ -1014,7 +1014,7 @@ app.get('/api/contributors', async (req, res) => {
     const rows = await db
       .collection('contributors')
       .find({ wedding_id: weddingId })
-      .sort({ id: 1 })
+      .sort({ giver_name_lower: 1 })
       .toArray();
     const contributors = rows.map(formatRow);
     const summary = computeSummary(contributors);
