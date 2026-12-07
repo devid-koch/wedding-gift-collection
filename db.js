@@ -71,15 +71,21 @@ let dbInstance = null;
 
 async function getDb() {
   if (dbInstance) return dbInstance;
-  if (!client) {
-    client = new MongoClient(MONGODB_URI, {
-      maxPoolSize: 5,
-      serverSelectionTimeoutMS: 8000,
-    });
+  try {
+    if (!client) {
+      client = new MongoClient(MONGODB_URI, {
+        maxPoolSize: 5,
+        serverSelectionTimeoutMS: 8000,
+      });
+    }
+    await client.connect();
+    dbInstance = client.db();
+    return dbInstance;
+  } catch (err) {
+    client = null;
+    dbInstance = null;
+    throw err;
   }
-  await client.connect();
-  dbInstance = client.db();
-  return dbInstance;
 }
 
 async function getNextId(sequenceName) {
